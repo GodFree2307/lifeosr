@@ -1,0 +1,2200 @@
+<!DOCTYPE html>
+<html lang="ru" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>LifeOS — Финансы, Привычки, Тренировки и Сон</title>
+
+  <!-- ==================== PWA НАСТРОЙКИ ==================== -->
+  <meta name="theme-color" content="#0f1117" id="meta-theme-color" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="LifeOS" />
+  <meta name="application-name" content="LifeOS" />
+  <meta name="description" content="Персональный трекер финансов, привычек, тренировок и сна с облачной синхронизацией." />
+  <link id="pwa-icon" rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='112' fill='%230f1117'/%3E%3Cpath d='M256 92L392 256L256 420L120 256Z' fill='none' stroke='%236366f1' stroke-width='28'/%3E%3Ccircle cx='256' cy='256' r='44' fill='%2310b981'/%3E%3C/svg%3E" />
+  <link rel="apple-touch-icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='112' fill='%230f1117'/%3E%3Cpath d='M256 92L392 256L256 420L120 256Z' fill='none' stroke='%236366f1' stroke-width='28'/%3E%3Ccircle cx='256' cy='256' r='44' fill='%2310b981'/%3E%3C/svg%3E" />
+  <link id="pwa-manifest" rel="manifest" href="" />
+
+  <style>
+    :root {
+      --bg: #0f1117;
+      --bg-elev: #161923;
+      --bg-card: #1b1f2c;
+      --bg-hover: #232838;
+      --border: #2a3044;
+      --text: #eef1f8;
+      --text-muted: #939db6;
+      --accent: #6366f1;
+      --accent-soft: rgba(99, 102, 241, 0.16);
+      --green: #10b981;
+      --green-soft: rgba(16, 185, 129, 0.15);
+      --red: #ef4444;
+      --red-soft: rgba(239, 68, 68, 0.15);
+      --amber: #f59e0b;
+      --amber-soft: rgba(245, 158, 11, 0.15);
+      --cyan: #06b6d4;
+      --cyan-soft: rgba(6, 182, 212, 0.15);
+      --radius: 14px;
+      --radius-sm: 10px;
+      --shadow: 0 8px 24px rgba(0, 0, 0, 0.25);
+      --safe-bottom: env(safe-area-inset-bottom, 0px);
+      --safe-top: env(safe-area-inset-top, 0px);
+    }
+
+    [data-theme="light"] {
+      --bg: #f3f5fa;
+      --bg-elev: #ffffff;
+      --bg-card: #ffffff;
+      --bg-hover: #eef1f7;
+      --border: #dce2ee;
+      --text: #141824;
+      --text-muted: #616b84;
+      --accent: #4f46e5;
+      --accent-soft: rgba(79, 70, 229, 0.12);
+      --green: #059669;
+      --green-soft: rgba(5, 150, 105, 0.12);
+      --red: #dc2626;
+      --red-soft: rgba(220, 38, 38, 0.12);
+      --amber: #d97706;
+      --amber-soft: rgba(217, 119, 6, 0.12);
+      --cyan: #0891b2;
+      --cyan-soft: rgba(8, 145, 178, 0.12);
+      --shadow: 0 6px 20px rgba(15, 23, 42, 0.06);
+    }
+
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    html, body {
+      margin: 0; padding: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, sans-serif;
+      background: var(--bg); color: var(--text);
+      min-height: 100vh;
+      font-size: 14px; line-height: 1.45;
+    }
+
+    /* Layout */
+    .app-shell { display: flex; min-height: 100vh; }
+
+    .sidebar {
+      width: 248px; flex-shrink: 0;
+      background: var(--bg-elev);
+      border-right: 1px solid var(--border);
+      display: flex; flex-direction: column;
+      padding: 20px 14px;
+      position: sticky; top: 0; height: 100vh;
+    }
+    .brand {
+      display: flex; align-items: center; gap: 10px;
+      padding: 6px 10px 18px;
+      font-weight: 700; font-size: 18px; letter-spacing: -0.02em;
+    }
+    .brand-diamond {
+      width: 28px; height: 28px; border-radius: 8px;
+      background: var(--accent-soft); border: 1.5px solid var(--accent);
+      display: grid; place-items: center; color: var(--accent); font-size: 14px;
+    }
+
+    .nav-list { display: flex; flex-direction: column; gap: 4px; flex: 1; }
+    .nav-btn {
+      display: flex; align-items: center; gap: 11px;
+      padding: 10px 12px; border-radius: var(--radius-sm);
+      border: none; background: transparent; color: var(--text-muted);
+      font-size: 14px; font-weight: 500; cursor: pointer; text-align: left;
+      transition: background 0.15s, color 0.15s;
+    }
+    .nav-btn:hover { background: var(--bg-hover); color: var(--text); }
+    .nav-btn.active { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+    .nav-icon { font-size: 17px; width: 22px; text-align: center; }
+
+    .sidebar-footer {
+      border-top: 1px solid var(--border);
+      padding-top: 12px; display: flex; flex-direction: column; gap: 8px;
+    }
+    .sync-pill {
+      display: flex; align-items: center; gap: 8px;
+      padding: 9px 12px; border-radius: var(--radius-sm);
+      background: var(--bg-card); border: 1px solid var(--border);
+      color: var(--text); font-size: 12.5px; cursor: pointer;
+      transition: border-color 0.15s;
+    }
+    .sync-pill:hover { border-color: var(--accent); }
+    .sync-dot {
+      width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0;
+      background: var(--amber);
+    }
+    .sync-dot.online { background: var(--green); box-shadow: 0 0 8px var(--green); }
+    .sync-dot.error { background: var(--red); }
+
+    .sidebar-actions { display: flex; gap: 6px; }
+    .icon-btn {
+      flex: 1; padding: 8px; border-radius: var(--radius-sm);
+      border: 1px solid var(--border); background: var(--bg-card);
+      color: var(--text-muted); cursor: pointer; font-size: 13px;
+      display: flex; align-items: center; justify-content: center; gap: 6px;
+    }
+    .icon-btn:hover { color: var(--text); border-color: var(--accent); }
+
+    /* Mobile Header & Bottom Nav */
+    .mobile-header {
+      display: none;
+      position: sticky; top: 0; z-index: 30;
+      background: var(--bg-elev);
+      border-bottom: 1px solid var(--border);
+      padding: calc(10px + var(--safe-top)) 14px 10px;
+      align-items: center; justify-content: space-between;
+    }
+    .mobile-nav {
+      display: none;
+      position: fixed; bottom: 0; left: 0; right: 0; z-index: 40;
+      background: var(--bg-elev);
+      border-top: 1px solid var(--border);
+      padding: 6px 4px calc(6px + var(--safe-bottom));
+      grid-template-columns: repeat(5, 1fr);
+    }
+    .mobile-nav-btn {
+      border: none; background: transparent; color: var(--text-muted);
+      display: flex; flex-direction: column; align-items: center; gap: 3px;
+      font-size: 10.5px; font-weight: 500; padding: 4px 2px; cursor: pointer;
+    }
+    .mobile-nav-btn.active { color: var(--accent); font-weight: 600; }
+    .mobile-nav-btn span:first-child { font-size: 18px; }
+
+    /* Main content */
+    .main {
+      flex: 1; padding: 24px 28px 40px; max-width: 1220px; width: 100%; margin: 0 auto;
+    }
+    .page-header {
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+      gap: 12px; margin-bottom: 20px;
+    }
+    .page-title { font-size: 22px; font-weight: 700; margin: 0; letter-spacing: -0.02em; }
+    .page-sub { color: var(--text-muted); font-size: 13px; margin-top: 2px; }
+
+    /* Cards & Grids */
+    .grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+    .grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+    .grid-4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
+    .stack { display: flex; flex-direction: column; gap: 16px; }
+
+    .card {
+      background: var(--bg-card); border: 1px solid var(--border);
+      border-radius: var(--radius); padding: 16px 18px;
+      box-shadow: var(--shadow);
+    }
+    .card-header {
+      display: flex; align-items: center; justify-content: space-between;
+      gap: 10px; margin-bottom: 12px;
+    }
+    .card-title { font-size: 15px; font-weight: 600; margin: 0; }
+    .kpi-label { color: var(--text-muted); font-size: 12px; margin-bottom: 4px; }
+    .kpi-value { font-size: 22px; font-weight: 700; letter-spacing: -0.02em; }
+    .kpi-sub { font-size: 12px; color: var(--text-muted); margin-top: 4px; }
+
+    /* Buttons & Inputs */
+    .btn {
+      display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+      padding: 8px 14px; border-radius: var(--radius-sm);
+      border: 1px solid var(--border); background: var(--bg-hover);
+      color: var(--text); font-size: 13px; font-weight: 500; cursor: pointer;
+      transition: all 0.15s; white-space: nowrap;
+    }
+    .btn:hover { border-color: var(--accent); }
+    .btn-primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+    .btn-primary:hover { filter: brightness(1.1); }
+    .btn-green { background: var(--green-soft); border-color: var(--green); color: var(--green); }
+    .btn-danger { background: var(--red-soft); border-color: transparent; color: var(--red); }
+    .btn-sm { padding: 5px 10px; font-size: 12px; }
+    .btn-xs { padding: 3px 8px; font-size: 11.5px; }
+
+    input, select, textarea {
+      width: 100%; padding: 9px 11px; border-radius: var(--radius-sm);
+      border: 1px solid var(--border); background: var(--bg);
+      color: var(--text); font-size: 13.5px; font-family: inherit;
+    }
+    input:focus, select:focus, textarea:focus {
+      outline: none; border-color: var(--accent);
+    }
+    label { display: block; font-size: 12px; color: var(--text-muted); margin-bottom: 4px; }
+    .form-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+    .form-row-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+    .field { margin-bottom: 11px; }
+
+    /* Subtabs */
+    .tabs {
+      display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 16px;
+      border-bottom: 1px solid var(--border); padding-bottom: 10px;
+    }
+    .tab-btn {
+      padding: 7px 13px; border-radius: var(--radius-sm);
+      border: 1px solid transparent; background: transparent;
+      color: var(--text-muted); font-size: 13px; font-weight: 500; cursor: pointer;
+    }
+    .tab-btn.active { background: var(--accent-soft); color: var(--accent); border-color: rgba(99,102,241,0.3); font-weight: 600; }
+
+    /* Badges & Banners */
+    .badge {
+      display: inline-flex; align-items: center; gap: 4px;
+      padding: 2px 8px; border-radius: 999px; font-size: 11.5px; font-weight: 600;
+    }
+    .badge-green { background: var(--green-soft); color: var(--green); }
+    .badge-red { background: var(--red-soft); color: var(--red); }
+    .badge-amber { background: var(--amber-soft); color: var(--amber); }
+    .badge-accent { background: var(--accent-soft); color: var(--accent); }
+    .badge-cyan { background: var(--cyan-soft); color: var(--cyan); }
+
+    .alert-banner {
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px;
+      padding: 12px 16px; border-radius: var(--radius);
+      background: var(--amber-soft); border: 1px solid rgba(245, 158, 11, 0.35);
+      color: var(--text); margin-bottom: 14px;
+    }
+
+    /* Lists */
+    .list-item {
+      display: flex; align-items: center; justify-content: space-between; gap: 12px;
+      padding: 11px 0; border-bottom: 1px solid var(--border);
+    }
+    .list-item:last-child { border-bottom: none; padding-bottom: 0; }
+    .list-item:first-child { padding-top: 0; }
+
+    .progress-bar {
+      height: 8px; border-radius: 999px; background: var(--bg-hover); overflow: hidden;
+    }
+    .progress-fill { height: 100%; border-radius: 999px; background: var(--accent); transition: width 0.25s; }
+
+    /* Habit controls */
+    .habit-check {
+      width: 34px; height: 34px; border-radius: 10px;
+      border: 2px solid var(--border); background: transparent;
+      color: transparent; font-size: 16px; cursor: pointer;
+      display: grid; place-items: center; flex-shrink: 0;
+      transition: all 0.15s;
+    }
+    .habit-check.done { background: var(--green); border-color: var(--green); color: #fff; }
+    .counter-box { display: flex; align-items: center; gap: 6px; }
+    .counter-btn {
+      width: 30px; height: 30px; border-radius: 8px;
+      border: 1px solid var(--border); background: var(--bg-hover);
+      color: var(--text); font-size: 16px; cursor: pointer;
+    }
+
+    /* Modals */
+    .modal-backdrop {
+      position: fixed; inset: 0; z-index: 100;
+      background: rgba(0, 0, 0, 0.62); backdrop-filter: blur(4px);
+      display: none; align-items: center; justify-content: center; padding: 16px;
+    }
+    .modal-backdrop.open { display: flex; }
+    .modal {
+      background: var(--bg-elev); border: 1px solid var(--border);
+      border-radius: var(--radius); width: 100%; max-width: 520px;
+      max-height: 90vh; overflow-y: auto; padding: 20px;
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.45);
+    }
+    .modal-header {
+      display: flex; align-items: center; justify-content: space-between;
+      margin-bottom: 14px;
+    }
+    .modal-title { font-size: 17px; font-weight: 700; margin: 0; }
+    .modal-close {
+      background: transparent; border: none; color: var(--text-muted);
+      font-size: 22px; cursor: pointer; line-height: 1;
+    }
+
+    /* Charts */
+    .chart-wrap { width: 100%; overflow-x: auto; position: relative; }
+    .svg-chart { width: 100%; height: auto; display: block; }
+    .sleep-tooltip {
+      position: fixed; z-index: 200; pointer-events: none;
+      background: var(--bg-elev); border: 1px solid var(--accent);
+      border-radius: 10px; padding: 8px 11px; font-size: 12px;
+      box-shadow: 0 10px 25px rgba(0,0,0,0.4); display: none;
+    }
+
+    /* Day pills */
+    .day-pills { display: flex; gap: 6px; flex-wrap: wrap; }
+    .day-pill {
+      padding: 6px 10px; border-radius: 8px; font-size: 12px; font-weight: 600;
+      border: 1px solid var(--border); background: var(--bg); color: var(--text-muted);
+      cursor: pointer;
+    }
+    .day-pill.selected { background: var(--accent); border-color: var(--accent); color: #fff; }
+
+    .text-green { color: var(--green); }
+    .text-red { color: var(--red); }
+    .text-muted { color: var(--text-muted); }
+    .empty-state { text-align: center; color: var(--text-muted); padding: 28px 12px; font-size: 13.5px; }
+
+    @media (max-width: 860px) {
+      .sidebar { display: none; }
+      .mobile-header { display: flex; }
+      .mobile-nav { display: grid; }
+      .main { padding: 14px 14px calc(82px + var(--safe-bottom)); }
+      .grid-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .grid-3, .grid-2 { grid-template-columns: 1fr; }
+      .form-row-3 { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+
+<div class="mobile-header">
+  <div style="display:flex;align-items:center;gap:8px;font-weight:700;font-size:16px;">
+    <div class="brand-diamond" style="width:24px;height:24px;font-size:12px;">◆</div>
+    <span>LifeOS</span>
+  </div>
+  <div style="display:flex;align-items:center;gap:8px;">
+    <button class="btn btn-sm" id="mobile-sync-btn" onclick="openSyncModal()">
+      <span class="sync-dot" id="mobile-sync-dot"></span>
+      <span id="mobile-sync-label">Синхр.</span>
+    </button>
+    <button class="btn btn-sm" onclick="toggleTheme()" title="Сменить тему">🌓</button>
+  </div>
+</div>
+
+<div class="app-shell">
+  <aside class="sidebar">
+    <div class="brand">
+      <div class="brand-diamond">◆</div>
+      <span>LifeOS</span>
+    </div>
+    <nav class="nav-list" id="desktop-nav">
+      <button class="nav-btn active" data-page="dashboard"><span class="nav-icon">📊</span>Обзор</button>
+      <button class="nav-btn" data-page="finance"><span class="nav-icon">💳</span>Финансы</button>
+      <button class="nav-btn" data-page="habits"><span class="nav-icon">⚡</span>Привычки</button>
+      <button class="nav-btn" data-page="workouts"><span class="nav-icon">🏋️</span>Тренировки и тело</button>
+      <button class="nav-btn" data-page="sleep"><span class="nav-icon">🌙</span>Трекер сна</button>
+    </nav>
+    <div class="sidebar-footer">
+      <button class="sync-pill" onclick="openSyncModal()">
+        <span class="sync-dot" id="desktop-sync-dot"></span>
+        <span id="desktop-sync-label" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">Локальный режим</span>
+      </button>
+      <div class="sidebar-actions">
+        <button class="icon-btn" onclick="toggleTheme()">🌓 Тема</button>
+        <button class="icon-btn" onclick="openBackupModal()">💾 Бэкап</button>
+      </div>
+    </div>
+  </aside>
+
+  <main class="main" id="app-main"></main>
+</div>
+
+<nav class="mobile-nav" id="mobile-nav">
+  <button class="mobile-nav-btn active" data-page="dashboard"><span>📊</span><span>Обзор</span></button>
+  <button class="mobile-nav-btn" data-page="finance"><span>💳</span><span>Финансы</span></button>
+  <button class="mobile-nav-btn" data-page="habits"><span>⚡</span><span>Привычки</span></button>
+  <button class="mobile-nav-btn" data-page="workouts"><span>🏋️</span><span>Спорт</span></button>
+  <button class="mobile-nav-btn" data-page="sleep"><span>🌙</span><span>Сон</span></button>
+</nav>
+
+<div class="modal-backdrop" id="modal-backdrop" onclick="if(event.target===this) closeModal()">
+  <div class="modal" id="modal-content"></div>
+</div>
+<div class="sleep-tooltip" id="sleep-tooltip"></div>
+
+<script type="module">
+  // =========================================================================
+  // 1. НАСТРОЙКА FIREBASE ДЛЯ ОБЛАЧНОЙ СИНХРОНИЗАЦИИ (ПК ↔ ТЕЛЕФОН)
+  // =========================================================================
+  // Вставь сюда свой объект firebaseConfig из Firebase Console:
+  // Project Settings -> Your apps -> Web app (</>) -> SDK setup and configuration
+  //
+  // Пока здесь стоят значения-заглушки ("YOUR_..."), приложение работает локально
+  // в памяти браузера (localStorage). Как только вставишь реальные ключи,
+  // автоматически включится облачная синхронизация в реальном времени!
+  // =========================================================================
+  const firebaseConfig = {
+  apiKey: "AIzaSyCLEFBSf19guH1cLvFKFV0e7ZI5a7d_LLc",
+  authDomain: "lifeos-674b0.firebaseapp.com",
+  projectId: "lifeos-674b0",
+  storageBucket: "lifeos-674b0.firebasestorage.app",
+  messagingSenderId: "1083268511471",
+  appId: "1:1083268511471:web:ecb466c6e198af34e78d1a",
+  measurementId: "G-PL819R13XX"
+};
+
+  // =========================================================================
+  // 2. ИНИЦИАЛИЗАЦИЯ PWA MANIFEST (ДЛЯ ПОЛНОЭКРАННОГО РЕЖИМА НА ТЕЛЕФОНЕ)
+  // =========================================================================
+  (function initPwaManifest() {
+    const iconSvg = "data:image/svg+xml," + encodeURIComponent(
+      `<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'>
+        <rect width='512' height='512' rx='112' fill='#0f1117'/>
+        <path d='M256 92L392 256L256 420L120 256Z' fill='none' stroke='#6366f1' stroke-width='28'/>
+        <circle cx='256' cy='256' r='44' fill='#10b981'/>
+      </svg>`
+    );
+    const manifest = {
+      name: "LifeOS — Трекер жизни",
+      short_name: "LifeOS",
+      start_url: "./",
+      display: "standalone",
+      background_color: "#0f1117",
+      theme_color: "#0f1117",
+      icons: [{ src: iconSvg, sizes: "512x512", type: "image/svg+xml", purpose: "any maskable" }]
+    };
+    const blob = new Blob([JSON.stringify(manifest)], { type: "application/manifest+json" });
+    document.getElementById("pwa-manifest").href = URL.createObjectURL(blob);
+  })();
+
+  // =========================================================================
+  // 3. СОСТОЯНИЕ И ДЕФОЛТНЫЕ ДАННЫЕ
+  // =========================================================================
+  const STORAGE_KEY = "lifeos_data_v1";
+  const SYNC_CODE_KEY = "lifeos_sync_code";
+  const THEME_KEY = "lifeos_theme";
+
+  const CURRENCIES = {
+    RUB: { symbol: "₽", name: "Российский рубль" },
+    KZT: { symbol: "₸", name: "Казахстанский тенге" },
+    USD: { symbol: "$", name: "Доллар США" },
+    EUR: { symbol: "€", name: "Евро" }
+  };
+
+  const todayISO = () => {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  };
+  const offsetISO = (days) => {
+    const d = new Date();
+    d.setDate(d.getDate() + days);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  };
+  const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+
+  function createDefaultState() {
+    const t = todayISO();
+    return {
+      updatedAt: Date.now(),
+      settings: {
+        baseCurrency: "RUB",
+        ratesToRUB: { RUB: 1, KZT: 0.19, USD: 92, EUR: 100 }
+      },
+      accounts: [
+        { id: "acc1", name: "Основная карта", type: "account", currency: "RUB", balance: 45000 },
+        { id: "acc2", name: "Накопительный вклад", type: "deposit", currency: "RUB", balance: 150000, rate: 18, endDate: offsetISO(5) }
+      ],
+      transactions: [
+        { id: "tx1", date: offsetISO(-2), type: "income", accountId: "acc1", amount: 65000, currency: "RUB", accountAmount: 65000, category: "Зарплата", note: "Аванс" },
+        { id: "tx2", date: offsetISO(-1), type: "expense", accountId: "acc1", amount: 3400, currency: "RUB", accountAmount: 3400, category: "Продукты", note: "Супермаркет" }
+      ],
+      goals: [
+        { id: "g1", name: "Переезд / Подушка", target: 300000, saved: 150000, currency: "RUB", deadline: offsetISO(180) }
+      ],
+      recurring: [
+        { id: "r1", name: "Интернет и связь", type: "expense", amount: 1200, currency: "RUB", accountId: "acc1", category: "Связь", dayOfMonth: 10 }
+      ],
+      habits: [
+        { id: "h1", name: "Вода", emoji: "💧", type: "counter", target: 2000, step: 250, unit: "мл", scheduleType: "days", days: [1,2,3,4,5,6,0], logs: { [t]: 750 } },
+        { id: "h2", name: "Учёба (Аналитика)", emoji: "📘", type: "boolean", scheduleType: "cycle", cycleOn: 2, cycleOff: 2, cycleStart: offsetISO(-2), logs: {} }
+      ],
+      workouts: [
+        { id: "w1", date: offsetISO(-1), title: "Домашняя (резинки + корпус)", exercises: [
+          { name: "Отжимания", sets: 3, reps: 15, load: "Свой вес" },
+          { name: "Приседания", sets: 3, reps: 20, load: "Резинка" }
+        ]}
+      ],
+      bodyMetrics: [
+        { id: "bm1", date: offsetISO(-14), weight: 80.5, fat: 16.5, muscle: 42.0 },
+        { id: "bm2", date: t, weight: 80.0, fat: 16.0, muscle: 42.3 }
+      ],
+      sleepLogs: [
+        { id: "s1", date: offsetISO(-3), bedtime: "23:40", waketime: "07:10" },
+        { id: "s2", date: offsetISO(-2), bedtime: "00:30", waketime: "08:00" },
+        { id: "s3", date: offsetISO(-1), bedtime: "23:15", waketime: "06:45" }
+      ]
+    };
+  }
+
+  let state = loadLocalState();
+  let currentPage = "dashboard";
+  let financeTab = "overview";
+  let habitChartDays = 14;
+  let selectedExercise = "";
+  let sleepMonth = todayISO().slice(0, 7);
+
+  // Firebase runtime handles
+  let fbDb = null;
+  let fbUnsub = null;
+  let fbDocRef = null;
+  let isApplyingRemote = false;
+  let syncStatus = "local"; // local | connecting | online | error
+  let syncErrorMsg = "";
+
+  function loadLocalState() {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && parsed.settings && Array.isArray(parsed.accounts)) return parsed;
+      }
+    } catch (e) { console.warn("Local load error:", e); }
+    return createDefaultState();
+  }
+
+  function saveState(pushCloud = true) {
+    state.updatedAt = Date.now();
+    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch (e) {}
+    if (pushCloud && fbDocRef && !isApplyingRemote) {
+      pushToCloud();
+    }
+    render();
+  }
+
+  // =========================================================================
+  // 4. FIREBASE CLOUD SYNC
+  // =========================================================================
+  function isFirebaseConfigured() {
+    return FIREBASE_CONFIG.apiKey && !FIREBASE_CONFIG.apiKey.startsWith("YOUR_") && FIREBASE_CONFIG.projectId && !FIREBASE_CONFIG.projectId.startsWith("YOUR_");
+  }
+
+  function updateSyncUI() {
+    const dots = [document.getElementById("desktop-sync-dot"), document.getElementById("mobile-sync-dot")];
+    const dLabel = document.getElementById("desktop-sync-label");
+    const mLabel = document.getElementById("mobile-sync-label");
+    const code = localStorage.getItem(SYNC_CODE_KEY) || "";
+
+    dots.forEach(d => {
+      if (!d) return;
+      d.className = "sync-dot" + (syncStatus === "online" ? " online" : syncStatus === "error" ? " error" : "");
+    });
+    if (syncStatus === "online") {
+      if (dLabel) dLabel.textContent = `Облако: ${code}`;
+      if (mLabel) mLabel.textContent = "Облако";
+    } else if (syncStatus === "connecting") {
+      if (dLabel) dLabel.textContent = "Подключение...";
+      if (mLabel) mLabel.textContent = "...";
+    } else if (syncStatus === "error") {
+      if (dLabel) dLabel.textContent = "Ошибка облака";
+      if (mLabel) mLabel.textContent = "Ошибка";
+    } else {
+      if (dLabel) dLabel.textContent = isFirebaseConfigured() ? "Задать код синхр." : "Локальный режим";
+      if (mLabel) mLabel.textContent = "Локально";
+    }
+  }
+
+  let firebaseSdk = null;
+  async function initFirebaseSync() {
+    if (!isFirebaseConfigured()) {
+      syncStatus = "local";
+      updateSyncUI();
+      return;
+    }
+    const syncCode = (localStorage.getItem(SYNC_CODE_KEY) || "").trim();
+    if (!syncCode) {
+      syncStatus = "local";
+      updateSyncUI();
+      return;
+    }
+    syncStatus = "connecting";
+    updateSyncUI();
+    try {
+      if (!firebaseSdk) {
+        const [{ initializeApp }, { getAuth, signInAnonymously }, firestore] = await Promise.all([
+          import("https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js"),
+          import("https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js"),
+          import("https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js")
+        ]);
+        const app = initializeApp(FIREBASE_CONFIG);
+        const auth = getAuth(app);
+        await signInAnonymously(auth);
+        fbDb = firestore.getFirestore(app);
+        firebaseSdk = firestore;
+      }
+      if (fbUnsub) { fbUnsub(); fbUnsub = null; }
+      const safeId = syncCode.toLowerCase().replace(/[^a-z0-9_-]/g, "_").slice(0, 64);
+      fbDocRef = firebaseSdk.doc(fbDb, "lifeos_profiles", safeId);
+
+      // Initial check
+      const snap = await firebaseSdk.getDoc(fbDocRef);
+      if (!snap.exists()) {
+        await firebaseSdk.setDoc(fbDocRef, { payload: JSON.stringify(state), updatedAt: state.updatedAt || Date.now() });
+      } else {
+        const remote = snap.data();
+        if (remote && remote.payload && (remote.updatedAt || 0) > (state.updatedAt || 0)) {
+          isApplyingRemote = true;
+          state = JSON.parse(remote.payload);
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+          isApplyingRemote = false;
+          render();
+        }
+      }
+
+      fbUnsub = firebaseSdk.onSnapshot(fbDocRef, (docSnap) => {
+        if (!docSnap.exists()) return;
+        const remote = docSnap.data();
+        if (remote && remote.payload && (remote.updatedAt || 0) > (state.updatedAt || 0)) {
+          isApplyingRemote = true;
+          state = JSON.parse(remote.payload);
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+          isApplyingRemote = false;
+          render();
+        }
+      }, (err) => {
+        syncStatus = "error";
+        syncErrorMsg = err.message;
+        updateSyncUI();
+      });
+
+      syncStatus = "online";
+      syncErrorMsg = "";
+      updateSyncUI();
+    } catch (err) {
+      console.error("Firebase sync error:", err);
+      syncStatus = "error";
+      syncErrorMsg = err.message || "Не удалось подключиться к Firebase";
+      updateSyncUI();
+    }
+  }
+
+  async function pushToCloud() {
+    if (!fbDocRef || !firebaseSdk) return;
+    try {
+      await firebaseSdk.setDoc(fbDocRef, {
+        payload: JSON.stringify(state),
+        updatedAt: state.updatedAt
+      });
+    } catch (err) {
+      console.error("Cloud push error:", err);
+    }
+  }
+
+  // =========================================================================
+  // 5. УТИЛИТЫ (ВАЛЮТЫ, ВКЛАДЫ, ПРИВЫЧКИ, СОН)
+  // =========================================================================
+  function convertAmount(amount, fromCur, toCur) {
+    const rates = state.settings.ratesToRUB;
+    const inRub = Number(amount) * (rates[fromCur] || 1);
+    return inRub / (rates[toCur] || 1);
+  }
+
+  function fmtMoney(val, cur = state.settings.baseCurrency) {
+    const sym = (CURRENCIES[cur] && CURRENCIES[cur].symbol) || cur;
+    return `${Number(val || 0).toLocaleString("ru-RU", { maximumFractionDigits: 2 })} ${sym}`;
+  }
+
+  function getExpiringDeposits(daysThreshold = 7) {
+    const now = new Date();
+    now.setHours(0, 0, 0, 0);
+    return state.accounts
+      .filter(a => a.type === "deposit" && a.endDate)
+      .map(a => {
+        const end = new Date(a.endDate + "T00:00:00");
+        const diffDays = Math.ceil((end - now) / 86400000);
+        return { ...a, diffDays };
+      })
+      .filter(a => a.diffDays <= daysThreshold);
+  }
+
+  function checkDepositNotifications() {
+    if (!("Notification" in window) || Notification.permission !== "granted") return;
+    const expiring = getExpiringDeposits(7);
+    const key = "lifeos_notified_" + todayISO();
+    if (expiring.length && !localStorage.getItem(key)) {
+      expiring.forEach(dep => {
+        const msg = dep.diffDays < 0
+          ? `Срок вклада «${dep.name}» истёк (${dep.endDate})`
+          : dep.diffDays === 0
+            ? `Сегодня заканчивается вклад «${dep.name}»!`
+            : `Вклад «${dep.name}» заканчивается через ${dep.diffDays} дн. (${dep.endDate})`;
+        new Notification("LifeOS — Вклады", { body: msg });
+      });
+      localStorage.setItem(key, "1");
+    }
+  }
+
+  function isHabitScheduled(habit, isoDate) {
+    const d = new Date(isoDate + "T00:00:00");
+    if (habit.scheduleType === "cycle") {
+      const start = new Date((habit.cycleStart || todayISO()) + "T00:00:00");
+      const on = Math.max(1, Number(habit.cycleOn) || 2);
+      const off = Math.max(1, Number(habit.cycleOff) || 2);
+      const total = on + off;
+      const diff = Math.floor((d - start) / 86400000);
+      const mod = ((diff % total) + total) % total;
+      return mod < on;
+    }
+    const days = habit.days || [0,1,2,3,4,5,6];
+    return days.includes(d.getDay());
+  }
+
+  function isHabitDone(habit, isoDate) {
+    const val = (habit.logs && habit.logs[isoDate]) || 0;
+    if (habit.type === "counter") return val >= (habit.target || 1);
+    return Boolean(val);
+  }
+
+  function getHabitStreak(habit) {
+    let streak = 0;
+    for (let i = 0; i < 365; i++) {
+      const iso = offsetISO(-i);
+      const scheduled = isHabitScheduled(habit, iso);
+      const done = isHabitDone(habit, iso);
+      if (done) {
+        streak++;
+      } else if (scheduled) {
+        if (i === 0) continue; // today still in progress
+        break;
+      }
+    }
+    return streak;
+  }
+
+  // Sleep helpers: 12:01 = 0 min, 00:00 = 719 min, 12:00 = 1439 min
+  function timeToSleepAxisMin(hhmm) {
+    const [h, m] = (hhmm || "00:00").split(":").map(Number);
+    const total = h * 60 + m;
+    // Shift so 12:01 (721) -> 0
+    return (total - 721 + 1440) % 1440;
+  }
+
+  function calcSleepDurationMin(bedtime, waketime) {
+    const [bh, bm] = bedtime.split(":").map(Number);
+    const [wh, wm] = waketime.split(":").map(Number);
+    let diff = (wh * 60 + wm) - (bh * 60 + bm);
+    if (diff <= 0) diff += 1440;
+    return diff;
+  }
+
+  function fmtDuration(mins) {
+    const h = Math.floor(mins / 60);
+    const m = Math.round(mins % 60);
+    return `${h}ч ${String(m).padStart(2, "0")}м`;
+  }
+
+  // =========================================================================
+  // 6. РЕНДЕР СТРАНИЦ
+  // =========================================================================
+  function render() {
+    const main = document.getElementById("app-main");
+    if (currentPage === "dashboard") main.innerHTML = renderDashboard();
+    else if (currentPage === "finance") main.innerHTML = renderFinance();
+    else if (currentPage === "habits") main.innerHTML = renderHabits();
+    else if (currentPage === "workouts") main.innerHTML = renderWorkouts();
+    else if (currentPage === "sleep") main.innerHTML = renderSleep();
+  }
+
+  // --- DASHBOARD ---
+  function renderDashboard() {
+    const base = state.settings.baseCurrency;
+    const totalBalance = state.accounts.reduce((s, a) => s + convertAmount(a.balance, a.currency, base), 0);
+    const curMonth = todayISO().slice(0, 7);
+    const monthTx = state.transactions.filter(tx => tx.date.startsWith(curMonth));
+    const mIncome = monthTx.filter(tx => tx.type === "income").reduce((s, tx) => s + convertAmount(tx.amount, tx.currency, base), 0);
+    const mExpense = monthTx.filter(tx => tx.type === "expense").reduce((s, tx) => s + convertAmount(tx.amount, tx.currency, base), 0);
+
+    const t = todayISO();
+    const todayHabits = state.habits.filter(h => isHabitScheduled(h, t));
+    const doneToday = todayHabits.filter(h => isHabitDone(h, t)).length;
+    const expiring = getExpiringDeposits(7);
+    const lastSleep = [...state.sleepLogs].sort((a, b) => b.date.localeCompare(a.date))[0];
+    const lastWorkout = [...state.workouts].sort((a, b) => b.date.localeCompare(a.date))[0];
+
+    let banners = "";
+    if (expiring.length) {
+      const notifBtn = ("Notification" in window && Notification.permission !== "granted")
+        ? `<button class="btn btn-sm btn-primary" onclick="requestNotifPermission()">🔔 Включить уведомления</button>` : "";
+      banners = expiring.map(d => `
+        <div class="alert-banner">
+          <div>
+            <strong>⏰ Вклад «${esc(d.name)}»</strong> —
+            ${d.diffDays < 0 ? `срок истёк (${d.endDate})` : d.diffDays === 0 ? "заканчивается сегодня!" : `осталось ${d.diffDays} дн. (до ${d.endDate})`}
+            • ${fmtMoney(d.balance, d.currency)}
+          </div>
+          ${notifBtn}
+        </div>
+      `).join("");
+    }
+
+    return `
+      <div class="page-header">
+        <div>
+          <h1 class="page-title">Обзор</h1>
+          <div class="page-sub">Сегодня, ${new Date().toLocaleDateString("ru-RU", { weekday: "long", day: "numeric", month: "long" })}</div>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <button class="btn btn-primary" onclick="openTxModal()">+ Операция</button>
+          <button class="btn" onclick="openSleepModal()">🌙 Сон</button>
+          <button class="btn" onclick="openWorkoutModal()">🏋️ Тренировка</button>
+        </div>
+      </div>
+
+      ${banners}
+
+      <div class="grid-4" style="margin-bottom:16px;">
+        <div class="card">
+          <div class="kpi-label">Общий капитал</div>
+          <div class="kpi-value">${fmtMoney(totalBalance, base)}</div>
+          <div class="kpi-sub">Счетов и вкладов: ${state.accounts.length}</div>
+        </div>
+        <div class="card">
+          <div class="kpi-label">Доходы / Расходы (месяц)</div>
+          <div class="kpi-value text-green" style="font-size:17px;">+${fmtMoney(mIncome, base)}</div>
+          <div class="kpi-sub text-red">−${fmtMoney(mExpense, base)}</div>
+        </div>
+        <div class="card">
+          <div class="kpi-label">Привычки на сегодня</div>
+          <div class="kpi-value">${doneToday} / ${todayHabits.length}</div>
+          <div class="progress-bar" style="margin-top:8px;">
+            <div class="progress-fill" style="width:${todayHabits.length ? Math.round(doneToday / todayHabits.length * 100) : 0}%;background:var(--green);"></div>
+          </div>
+        </div>
+        <div class="card">
+          <div class="kpi-label">Последний сон</div>
+          <div class="kpi-value">${lastSleep ? fmtDuration(calcSleepDurationMin(lastSleep.bedtime, lastSleep.waketime)) : "—"}</div>
+          <div class="kpi-sub">${lastSleep ? `${lastSleep.bedtime} → ${lastSleep.waketime} (${lastSleep.date})` : "Нет записей"}</div>
+        </div>
+      </div>
+
+      <div class="grid-2">
+        <div class="card">
+          <div class="card-header">
+            <h2 class="card-title">⚡ Привычки на сегодня</h2>
+            <button class="btn btn-xs" onclick="goPage('habits')">Все привычки</button>
+          </div>
+          ${todayHabits.length ? todayHabits.map(h => renderHabitRow(h, t)).join("") : `<div class="empty-state">На сегодня привычек не запланировано</div>`}
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <h2 class="card-title">🏋️ Последняя тренировка и вес</h2>
+            <button class="btn btn-xs" onclick="goPage('workouts')">Открыть</button>
+          </div>
+          ${lastWorkout ? `
+            <div style="margin-bottom:10px;">
+              <strong>${esc(lastWorkout.title)}</strong> <span class="text-muted">(${lastWorkout.date})</span>
+              <div style="margin-top:6px;display:flex;flex-direction:column;gap:4px;">
+                ${lastWorkout.exercises.map(ex => `<div style="font-size:13px;">• ${esc(ex.name)}: <b>${ex.sets}×${ex.reps}</b> ${ex.load ? `(${esc(ex.load)})` : ""}</div>`).join("")}
+              </div>
+            </div>
+          ` : `<div class="empty-state">Пока нет тренировок</div>`}
+          ${state.bodyMetrics.length ? (() => {
+            const bm = [...state.bodyMetrics].sort((a,b) => b.date.localeCompare(a.date))[0];
+            return `<div style="border-top:1px solid var(--border);padding-top:10px;display:flex;gap:14px;flex-wrap:wrap;font-size:13px;">
+              <span>⚖️ Вес: <b>${bm.weight} кг</b></span>
+              ${bm.fat ? `<span>Жир: <b>${bm.fat}%</b></span>` : ""}
+              ${bm.muscle ? `<span>Мышцы: <b>${bm.muscle}%</b></span>` : ""}
+              <span class="text-muted">(${bm.date})</span>
+            </div>`;
+          })() : ""}
+        </div>
+      </div>
+    `;
+  }
+
+  // --- FINANCE ---
+  function renderFinance() {
+    const base = state.settings.baseCurrency;
+    const total = state.accounts.reduce((s, a) => s + convertAmount(a.balance, a.currency, base), 0);
+
+    let tabBody = "";
+    if (financeTab === "overview") {
+      tabBody = `
+        <div class="grid-2" style="margin-bottom:16px;">
+          <div class="card">
+            <div class="card-header">
+              <h2 class="card-title">Счета и вклады</h2>
+              <button class="btn btn-sm btn-primary" onclick="openAccountModal()">+ Счёт / Вклад</button>
+            </div>
+            ${state.accounts.length ? state.accounts.map(a => {
+              const isDep = a.type === "deposit";
+              const depInfo = isDep && a.endDate ? ` • до ${a.endDate}${a.rate ? ` (${a.rate}%)` : ""}` : "";
+              return `
+                <div class="list-item">
+                  <div>
+                    <div style="font-weight:600;">${isDep ? "🏦" : "💳"} ${esc(a.name)}</div>
+                    <div class="text-muted" style="font-size:12px;">${isDep ? "Вклад" : "Счёт"}${depInfo}</div>
+                  </div>
+                  <div style="text-align:right;display:flex;align-items:center;gap:8px;">
+                    <div>
+                      <div style="font-weight:700;">${fmtMoney(a.balance, a.currency)}</div>
+                      ${a.currency !== base ? `<div class="text-muted" style="font-size:11.5px;">≈ ${fmtMoney(convertAmount(a.balance, a.currency, base), base)}</div>` : ""}
+                    </div>
+                    <button class="btn btn-xs" onclick="openAccountModal('${a.id}')">✎</button>
+                    <button class="btn btn-xs btn-danger" onclick="deleteAccount('${a.id}')">✕</button>
+                  </div>
+                </div>
+              `;
+            }).join("") : `<div class="empty-state">Добавьте первый счёт или вклад</div>`}
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <h2 class="card-title">Последние операции</h2>
+              <button class="btn btn-sm btn-primary" onclick="openTxModal()">+ Операция</button>
+            </div>
+            ${state.transactions.length ? [...state.transactions].sort((a,b) => b.date.localeCompare(a.date)).slice(0, 12).map(tx => {
+              const acc = state.accounts.find(a => a.id === tx.accountId);
+              const sign = tx.type === "income" ? "+" : tx.type === "expense" ? "−" : "⇄";
+              const cls = tx.type === "income" ? "text-green" : tx.type === "expense" ? "text-red" : "";
+              const convNote = acc && tx.currency !== acc.currency
+                ? ` → ${fmtMoney(tx.accountAmount, acc.currency)}` : "";
+              return `
+                <div class="list-item">
+                  <div>
+                    <div style="font-weight:600;">${esc(tx.category || (tx.type === "transfer" ? "Перевод" : "Операция"))}</div>
+                    <div class="text-muted" style="font-size:12px;">${tx.date} • ${acc ? esc(acc.name) : "Счёт удалён"}${tx.note ? ` • ${esc(tx.note)}` : ""}</div>
+                  </div>
+                  <div style="display:flex;align-items:center;gap:8px;">
+                    <div style="text-align:right;">
+                      <div class="${cls}" style="font-weight:700;">${sign}${fmtMoney(tx.amount, tx.currency)}</div>
+                      ${convNote ? `<div class="text-muted" style="font-size:11px;">${convNote}</div>` : ""}
+                    </div>
+                    <button class="btn btn-xs btn-danger" onclick="deleteTx('${tx.id}')">✕</button>
+                  </div>
+                </div>
+              `;
+            }).join("") : `<div class="empty-state">Операций пока нет</div>`}
+          </div>
+        </div>
+      `;
+    } else if (financeTab === "analytics") {
+      tabBody = renderFinanceAnalytics();
+    } else if (financeTab === "goals") {
+      tabBody = `
+        <div class="card">
+          <div class="card-header">
+            <h2 class="card-title">🎯 Цели накопления</h2>
+            <button class="btn btn-sm btn-primary" onclick="openGoalModal()">+ Цель</button>
+          </div>
+          ${state.goals.length ? state.goals.map(g => {
+            const pct = Math.min(100, Math.round((g.saved / Math.max(1, g.target)) * 100));
+            return `
+              <div class="list-item" style="flex-direction:column;align-items:stretch;">
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+                  <div>
+                    <strong>${esc(g.name)}</strong>
+                    ${g.deadline ? `<span class="text-muted" style="font-size:12px;"> • до ${g.deadline}</span>` : ""}
+                  </div>
+                  <div style="display:flex;gap:6px;align-items:center;">
+                    <span class="badge badge-accent">${pct}%</span>
+                    <button class="btn btn-xs btn-green" onclick="topUpGoal('${g.id}')">+ Пополнить</button>
+                    <button class="btn btn-xs btn-danger" onclick="deleteGoal('${g.id}')">✕</button>
+                  </div>
+                </div>
+                <div class="progress-bar" style="margin:6px 0;">
+                  <div class="progress-fill" style="width:${pct}%;background:var(--green);"></div>
+                </div>
+                <div class="text-muted" style="font-size:12px;">Накоплено ${fmtMoney(g.saved, g.currency)} из ${fmtMoney(g.target, g.currency)}</div>
+              </div>
+            `;
+          }).join("") : `<div class="empty-state">Целей пока нет</div>`}
+        </div>
+      `;
+    } else if (financeTab === "recurring") {
+      tabBody = `
+        <div class="card">
+          <div class="card-header">
+            <h2 class="card-title">🔁 Регулярные платежи</h2>
+            <button class="btn btn-sm btn-primary" onclick="openRecurringModal()">+ Добавить</button>
+          </div>
+          ${state.recurring.length ? state.recurring.map(r => {
+            const acc = state.accounts.find(a => a.id === r.accountId);
+            return `
+              <div class="list-item">
+                <div>
+                  <strong>${esc(r.name)}</strong>
+                  <div class="text-muted" style="font-size:12px;">${r.dayOfMonth}-го числа каждого месяца • ${esc(r.category)} • ${acc ? esc(acc.name) : "—"}</div>
+                </div>
+                <div style="display:flex;align-items:center;gap:8px;">
+                  <span class="${r.type === "income" ? "text-green" : "text-red"}" style="font-weight:700;">
+                    ${r.type === "income" ? "+" : "−"}${fmtMoney(r.amount, r.currency)}
+                  </span>
+                  <button class="btn btn-xs btn-primary" onclick="runRecurring('${r.id}')">Провести</button>
+                  <button class="btn btn-xs btn-danger" onclick="deleteRecurring('${r.id}')">✕</button>
+                </div>
+              </div>
+            `;
+          }).join("") : `<div class="empty-state">Регулярных платежей нет</div>`}
+        </div>
+      `;
+    }
+
+    return `
+      <div class="page-header">
+        <div>
+          <h1 class="page-title">Финансы</h1>
+          <div class="page-sub">Общий баланс: <b>${fmtMoney(total, base)}</b></div>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+          <select style="width:auto;" onchange="changeBaseCurrency(this.value)">
+            ${Object.keys(CURRENCIES).map(c => `<option value="${c}" ${c === base ? "selected" : ""}>База: ${c} (${CURRENCIES[c].symbol})</option>`).join("")}
+          </select>
+          <button class="btn" onclick="openRatesModal()">💱 Курсы</button>
+        </div>
+      </div>
+
+      <div class="tabs">
+        <button class="tab-btn ${financeTab === "overview" ? "active" : ""}" onclick="setFinanceTab('overview')">Счета и операции</button>
+        <button class="tab-btn ${financeTab === "analytics" ? "active" : ""}" onclick="setFinanceTab('analytics')">Аналитика по месяцам</button>
+        <button class="tab-btn ${financeTab === "goals" ? "active" : ""}" onclick="setFinanceTab('goals')">Цели (${state.goals.length})</button>
+        <button class="tab-btn ${financeTab === "recurring" ? "active" : ""}" onclick="setFinanceTab('recurring')">Регулярные (${state.recurring.length})</button>
+      </div>
+      ${tabBody}
+    `;
+  }
+
+  function renderFinanceAnalytics() {
+    const base = state.settings.baseCurrency;
+    const months = [];
+    const now = new Date();
+    for (let i = 5; i >= 0; i--) {
+      const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
+      const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+      const label = d.toLocaleDateString("ru-RU", { month: "short", year: "2-digit" });
+      let inc = 0, exp = 0;
+      state.transactions.filter(tx => tx.date.startsWith(key)).forEach(tx => {
+        const v = convertAmount(tx.amount, tx.currency, base);
+        if (tx.type === "income") inc += v;
+        else if (tx.type === "expense") exp += v;
+      });
+      months.push({ key, label, inc, exp, sav: Math.max(0, inc - exp) });
+    }
+
+    const maxVal = Math.max(100, ...months.flatMap(m => [m.inc, m.exp, m.sav]));
+    const W = 720, H = 260, padL = 56, padR = 16, padT = 20, padB = 38;
+    const chartW = W - padL - padR, chartH = H - padT - padB;
+    const groupW = chartW / months.length;
+    const barW = Math.min(22, groupW / 4.2);
+
+    const bars = months.map((m, idx) => {
+      const cx = padL + idx * groupW + groupW / 2;
+      const hInc = (m.inc / maxVal) * chartH;
+      const hExp = (m.exp / maxVal) * chartH;
+      const hSav = (m.sav / maxVal) * chartH;
+      return `
+        <rect x="${cx - barW * 1.6}" y="${padT + chartH - hInc}" width="${barW}" height="${hInc}" rx="4" fill="var(--green)">
+          <title>${m.label} Доходы: ${fmtMoney(m.inc, base)}</title>
+        </rect>
+        <rect x="${cx - barW * 0.5}" y="${padT + chartH - hExp}" width="${barW}" height="${hExp}" rx="4" fill="var(--red)">
+          <title>${m.label} Расходы: ${fmtMoney(m.exp, base)}</title>
+        </rect>
+        <rect x="${cx + barW * 0.6}" y="${padT + chartH - hSav}" width="${barW}" height="${hSav}" rx="4" fill="var(--accent)">
+          <title>${m.label} Накопления: ${fmtMoney(m.sav, base)}</title>
+        </rect>
+        <text x="${cx}" y="${H - 12}" text-anchor="middle" fill="var(--text-muted)" font-size="11">${m.label}</text>
+      `;
+    }).join("");
+
+    const yTicks = [0, 0.25, 0.5, 0.75, 1].map(p => {
+      const y = padT + chartH - p * chartH;
+      const val = Math.round(maxVal * p);
+      return `
+        <line x1="${padL}" y1="${y}" x2="${W - padR}" y2="${y}" stroke="var(--border)" stroke-dasharray="3,3" />
+        <text x="${padL - 8}" y="${y + 4}" text-anchor="end" fill="var(--text-muted)" font-size="10">${val >= 1000 ? (val / 1000).toFixed(0) + "k" : val}</text>
+      `;
+    }).join("");
+
+    return `
+      <div class="card">
+        <div class="card-header">
+          <h2 class="card-title">Доходы / Расходы / Накопления за 6 месяцев (${base})</h2>
+          <div style="display:flex;gap:12px;font-size:12px;">
+            <span style="color:var(--green);">■ Доходы</span>
+            <span style="color:var(--red);">■ Расходы</span>
+            <span style="color:var(--accent);">■ Накопления</span>
+          </div>
+        </div>
+        <div class="chart-wrap">
+          <svg class="svg-chart" viewBox="0 0 ${W} ${H}">${yTicks}${bars}</svg>
+        </div>
+        <div style="margin-top:14px;overflow-x:auto;">
+          <table style="width:100%;border-collapse:collapse;font-size:13px;">
+            <thead>
+              <tr style="border-bottom:1px solid var(--border);color:var(--text-muted);text-align:left;">
+                <th style="padding:8px 6px;">Месяц</th>
+                <th style="padding:8px 6px;">Доходы</th>
+                <th style="padding:8px 6px;">Расходы</th>
+                <th style="padding:8px 6px;">Накопления</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${months.map(m => `
+                <tr style="border-bottom:1px solid var(--border);">
+                  <td style="padding:8px 6px;font-weight:600;">${m.label}</td>
+                  <td style="padding:8px 6px;" class="text-green">${fmtMoney(m.inc, base)}</td>
+                  <td style="padding:8px 6px;" class="text-red">${fmtMoney(m.exp, base)}</td>
+                  <td style="padding:8px 6px;color:var(--accent);font-weight:600;">${fmtMoney(m.sav, base)}</td>
+                </tr>
+              `).join("")}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    `;
+  }
+
+  // --- HABITS ---
+  function renderHabitRow(h, iso) {
+    const val = (h.logs && h.logs[iso]) || 0;
+    const done = isHabitDone(h, iso);
+    const streak = getHabitStreak(h);
+    const schedLabel = h.scheduleType === "cycle"
+      ? `Цикл ${h.cycleOn}/${h.cycleOff}`
+      : (h.days && h.days.length === 7 ? "Каждый день" : "По дням недели");
+
+    let control = "";
+    if (h.type === "counter") {
+      control = `
+        <div class="counter-box">
+          <button class="counter-btn" onclick="stepHabit('${h.id}','${iso}',-1)">−</button>
+          <span style="min-width:74px;text-align:center;font-weight:600;color:${done ? "var(--green)" : "var(--text)"};">
+            ${val} / ${h.target} ${esc(h.unit || "")}
+          </span>
+          <button class="counter-btn" onclick="stepHabit('${h.id}','${iso}',1)">+</button>
+        </div>
+      `;
+    } else {
+      control = `<button class="habit-check ${done ? "done" : ""}" onclick="toggleHabit('${h.id}','${iso}')">✓</button>`;
+    }
+
+    return `
+      <div class="list-item">
+        <div style="display:flex;align-items:center;gap:10px;min-width:0;">
+          <span style="font-size:20px;">${h.emoji || "⚡"}</span>
+          <div style="min-width:0;">
+            <div style="font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(h.name)}</div>
+            <div class="text-muted" style="font-size:12px;">${schedLabel} • 🔥 Серия: <b>${streak}</b></div>
+          </div>
+        </div>
+        <div style="display:flex;align-items:center;gap:8px;flex-shrink:0;">
+          ${control}
+          <button class="btn btn-xs btn-danger" onclick="deleteHabit('${h.id}')" title="Удалить">✕</button>
+        </div>
+      </div>
+    `;
+  }
+
+  function renderHabits() {
+    const t = todayISO();
+    // Completion chart for last N days
+    const days = [];
+    for (let i = habitChartDays - 1; i >= 0; i--) {
+      const iso = offsetISO(-i);
+      const sched = state.habits.filter(h => isHabitScheduled(h, iso));
+      const done = sched.filter(h => isHabitDone(h, iso)).length;
+      const pct = sched.length ? Math.round((done / sched.length) * 100) : 0;
+      days.push({ iso, label: iso.slice(8), pct, done, total: sched.length });
+    }
+
+    const W = 720, H = 200, padL = 38, padR = 12, padT = 18, padB = 30;
+    const cw = W - padL - padR, ch = H - padT - padB;
+    const bw = Math.max(8, cw / days.length - 5);
+
+    const bars = days.map((d, idx) => {
+      const x = padL + (idx / days.length) * cw + 2;
+      const h = (d.pct / 100) * ch;
+      const color = d.pct >= 80 ? "var(--green)" : d.pct >= 40 ? "var(--accent)" : "var(--amber)";
+      return `
+        <rect x="${x}" y="${padT + ch - h}" width="${bw}" height="${Math.max(2, h)}" rx="4" fill="${d.total ? color : "var(--border)"}">
+          <title>${d.iso}: ${d.done}/${d.total} (${d.pct}%)</title>
+        </rect>
+        ${(habitChartDays <= 14 || idx % 2 === 0) ? `<text x="${x + bw / 2}" y="${H - 10}" text-anchor="middle" fill="var(--text-muted)" font-size="10">${d.label}</text>` : ""}
+      `;
+    }).join("");
+
+    return `
+      <div class="page-header">
+        <div>
+          <h1 class="page-title">Привычки</h1>
+          <div class="page-sub">Гибкие графики (дни недели и цикл 2/2), счётчики и серии</div>
+        </div>
+        <button class="btn btn-primary" onclick="openHabitModal()">+ Новая привычка</button>
+      </div>
+
+      <div class="stack">
+        <div class="card">
+          <div class="card-header">
+            <h2 class="card-title">Сегодня (${t})</h2>
+          </div>
+          ${state.habits.length ? state.habits.map(h => {
+            const sched = isHabitScheduled(h, t);
+            return `<div style="${sched ? "" : "opacity:0.55;"}">
+              ${!sched ? `<div style="font-size:11px;color:var(--text-muted);margin-bottom:-6px;">Выходной по графику (можно отметить дополнительно)</div>` : ""}
+              ${renderHabitRow(h, t)}
+            </div>`;
+          }).join("") : `<div class="empty-state">Создайте первую привычку</div>`}
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <h2 class="card-title">График выполнения</h2>
+            <div style="display:flex;gap:6px;">
+              <button class="btn btn-xs ${habitChartDays === 14 ? "btn-primary" : ""}" onclick="setHabitChartDays(14)">14 дней</button>
+              <button class="btn btn-xs ${habitChartDays === 30 ? "btn-primary" : ""}" onclick="setHabitChartDays(30)">30 дней</button>
+            </div>
+          </div>
+          <div class="chart-wrap">
+            <svg class="svg-chart" viewBox="0 0 ${W} ${H}">
+              <line x1="${padL}" y1="${padT}" x2="${W - padR}" y2="${padT}" stroke="var(--border)" stroke-dasharray="3,3" />
+              <text x="${padL - 6}" y="${padT + 4}" text-anchor="end" fill="var(--text-muted)" font-size="10">100%</text>
+              <line x1="${padL}" y1="${padT + ch / 2}" x2="${W - padR}" y2="${padT + ch / 2}" stroke="var(--border)" stroke-dasharray="3,3" />
+              <text x="${padL - 6}" y="${padT + ch / 2 + 4}" text-anchor="end" fill="var(--text-muted)" font-size="10">50%</text>
+              <line x1="${padL}" y1="${padT + ch}" x2="${W - padR}" y2="${padT + ch}" stroke="var(--border)" />
+              <text x="${padL - 6}" y="${padT + ch + 4}" text-anchor="end" fill="var(--text-muted)" font-size="10">0%</text>
+              ${bars}
+            </svg>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  // --- WORKOUTS & BODY ---
+  function renderWorkouts() {
+    const sortedMetrics = [...state.bodyMetrics].sort((a, b) => a.date.localeCompare(b.date));
+    const allExNames = [...new Set(state.workouts.flatMap(w => w.exercises.map(e => e.name)))];
+    if (!selectedExercise && allExNames.length) selectedExercise = allExNames[0];
+
+    // Weight chart SVG
+    const weightSvg = renderLineChart(
+      sortedMetrics.map(m => ({ label: m.date.slice(5), value: Number(m.weight), tip: `${m.date}: ${m.weight} кг${m.fat ? `, жир ${m.fat}%` : ""}` })),
+      "var(--cyan)", "кг"
+    );
+
+    // Exercise volume chart (sets * reps)
+    const exPoints = [];
+    [...state.workouts].sort((a, b) => a.date.localeCompare(b.date)).forEach(w => {
+      w.exercises.filter(e => e.name === selectedExercise).forEach(e => {
+        const vol = (Number(e.sets) || 1) * (Number(e.reps) || 1);
+        exPoints.push({ label: w.date.slice(5), value: vol, tip: `${w.date}: ${e.sets}×${e.reps} (${vol} повт.) ${e.load || ""}` });
+      });
+    });
+    const exSvg = renderLineChart(exPoints, "var(--accent)", "повт.");
+
+    return `
+      <div class="page-header">
+        <div>
+          <h1 class="page-title">Тренировки и тело</h1>
+          <div class="page-sub">Лог упражнений, замеры веса и состава тела</div>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <button class="btn btn-primary" onclick="openWorkoutModal()">+ Тренировка</button>
+          <button class="btn" onclick="openBodyModal()">⚖️ Замер тела</button>
+        </div>
+      </div>
+
+      <div class="grid-2" style="margin-bottom:16px;">
+        <div class="card">
+          <div class="card-header"><h2 class="card-title">⚖️ Динамика веса</h2></div>
+          ${sortedMetrics.length ? weightSvg : `<div class="empty-state">Добавьте хотя бы один замер веса</div>`}
+        </div>
+        <div class="card">
+          <div class="card-header">
+            <h2 class="card-title">📈 Прогресс упражнения</h2>
+            ${allExNames.length ? `<select style="width:auto;" onchange="setSelectedExercise(this.value)">
+              ${allExNames.map(n => `<option value="${esc(n)}" ${n === selectedExercise ? "selected" : ""}>${esc(n)}</option>`).join("")}
+            </select>` : ""}
+          </div>
+          ${exPoints.length ? exSvg : `<div class="empty-state">Нет данных по выбранному упражнению</div>`}
+        </div>
+      </div>
+
+      <div class="grid-2">
+        <div class="card">
+          <div class="card-header"><h2 class="card-title">История тренировок</h2></div>
+          ${state.workouts.length ? [...state.workouts].sort((a,b) => b.date.localeCompare(a.date)).map(w => `
+            <div class="list-item" style="align-items:flex-start;">
+              <div>
+                <div style="font-weight:600;">${esc(w.title)} <span class="text-muted" style="font-weight:400;">(${w.date})</span></div>
+                <div style="margin-top:5px;display:flex;flex-direction:column;gap:3px;font-size:13px;">
+                  ${w.exercises.map(e => `<span>• ${esc(e.name)}: <b>${e.sets}×${e.reps}</b> ${e.load ? `<span class="text-muted">(${esc(e.load)})</span>` : ""}</span>`).join("")}
+                </div>
+              </div>
+              <button class="btn btn-xs btn-danger" onclick="deleteWorkout('${w.id}')">✕</button>
+            </div>
+          `).join("") : `<div class="empty-state">Тренировок пока нет</div>`}
+        </div>
+
+        <div class="card">
+          <div class="card-header"><h2 class="card-title">Замеры тела</h2></div>
+          ${state.bodyMetrics.length ? [...state.bodyMetrics].sort((a,b) => b.date.localeCompare(a.date)).map(m => `
+            <div class="list-item">
+              <div>
+                <strong>${m.weight} кг</strong>
+                <span class="text-muted" style="font-size:12px;">
+                  ${m.fat ? ` • Жир: ${m.fat}%` : ""}${m.muscle ? ` • Мышцы: ${m.muscle}%` : ""}
+                </span>
+              </div>
+              <div style="display:flex;align-items:center;gap:8px;">
+                <span class="text-muted" style="font-size:12px;">${m.date}</span>
+                <button class="btn btn-xs btn-danger" onclick="deleteBodyMetric('${m.id}')">✕</button>
+              </div>
+            </div>
+          `).join("") : `<div class="empty-state">Замеров пока нет</div>`}
+        </div>
+      </div>
+    `;
+  }
+
+  function renderLineChart(points, color, unit) {
+    if (!points.length) return "";
+    const W = 520, H = 190, padL = 44, padR = 16, padT = 18, padB = 28;
+    const cw = W - padL - padR, ch = H - padT - padB;
+    const vals = points.map(p => p.value);
+    const minV = Math.min(...vals), maxV = Math.max(...vals);
+    const span = maxV - minV || 1;
+    const lo = Math.max(0, minV - span * 0.15), hi = maxV + span * 0.15;
+
+    const coords = points.map((p, i) => {
+      const x = points.length === 1 ? padL + cw / 2 : padL + (i / (points.length - 1)) * cw;
+      const y = padT + ch - ((p.value - lo) / (hi - lo)) * ch;
+      return { ...p, x, y };
+    });
+
+    const poly = coords.map(c => `${c.x},${c.y}`).join(" ");
+    return `
+      <div class="chart-wrap">
+        <svg class="svg-chart" viewBox="0 0 ${W} ${H}">
+          <line x1="${padL}" y1="${padT}" x2="${W - padR}" y2="${padT}" stroke="var(--border)" stroke-dasharray="3,3" />
+          <text x="${padL - 6}" y="${padT + 4}" text-anchor="end" fill="var(--text-muted)" font-size="10">${hi.toFixed(1)}</text>
+          <line x1="${padL}" y1="${padT + ch}" x2="${W - padR}" y2="${padT + ch}" stroke="var(--border)" />
+          <text x="${padL - 6}" y="${padT + ch + 4}" text-anchor="end" fill="var(--text-muted)" font-size="10">${lo.toFixed(1)}</text>
+          ${coords.length > 1 ? `<polyline fill="none" stroke="${color}" stroke-width="2.5" points="${poly}" />` : ""}
+          ${coords.map(c => `
+            <circle cx="${c.x}" cy="${c.y}" r="4.5" fill="${color}">
+              <title>${esc(c.tip)}</title>
+            </circle>
+            <text x="${c.x}" y="${H - 8}" text-anchor="middle" fill="var(--text-muted)" font-size="10">${c.label}</text>
+          `).join("")}
+        </svg>
+      </div>
+    `;
+  }
+
+  // --- SLEEP TRACKER ---
+  function renderSleep() {
+    const [yr, mo] = sleepMonth.split("-").map(Number);
+    const daysInMonth = new Date(yr, mo, 0).getDate();
+    const monthLogs = state.sleepLogs.filter(s => s.date.startsWith(sleepMonth));
+
+    const avgDur = monthLogs.length
+      ? monthLogs.reduce((s, l) => s + calcSleepDurationMin(l.bedtime, l.waketime), 0) / monthLogs.length : 0;
+    const avgBedAxis = monthLogs.length
+      ? monthLogs.reduce((s, l) => s + timeToSleepAxisMin(l.bedtime), 0) / monthLogs.length : null;
+    const avgWakeAxis = monthLogs.length
+      ? monthLogs.reduce((s, l) => s + timeToSleepAxisMin(l.waketime), 0) / monthLogs.length : null;
+
+    const axisToHHMM = (ax) => {
+      if (ax === null) return "—";
+      const total = Math.round((ax + 721) % 1440);
+      return `${String(Math.floor(total / 60)).padStart(2, "0")}:${String(total % 60).padStart(2, "0")}`;
+    };
+
+    // Monthly Sleep Chart: X = day 1..daysInMonth, Y = hours from 12:01 (bottom, 0) through 00:00 (middle) to 12:00 (top, 1439)
+    const W = 780, H = 310, padL = 52, padR = 16, padT = 18, padB = 34;
+    const cw = W - padL - padR, ch = H - padT - padB;
+    const yTicksData = [
+      { label: "12:01", min: 0 },
+      { label: "16:00", min: timeToSleepAxisMin("16:00") },
+      { label: "20:00", min: timeToSleepAxisMin("20:00") },
+      { label: "00:00", min: timeToSleepAxisMin("00:00") },
+      { label: "04:00", min: timeToSleepAxisMin("04:00") },
+      { label: "08:00", min: timeToSleepAxisMin("08:00") },
+      { label: "12:00", min: 1439 }
+    ];
+
+    const yGrid = yTicksData.map(tk => {
+      const y = padT + ch - (tk.min / 1439) * ch;
+      const isMidnight = tk.label === "00:00";
+      return `
+        <line x1="${padL}" y1="${y}" x2="${W - padR}" y2="${y}" stroke="${isMidnight ? "var(--accent)" : "var(--border)"}" stroke-dasharray="${isMidnight ? "4,3" : "2,3"}" opacity="${isMidnight ? "0.7" : "1"}" />
+        <text x="${padL - 8}" y="${y + 4}" text-anchor="end" fill="${isMidnight ? "var(--accent)" : "var(--text-muted)"}" font-size="10.5">${tk.label}</text>
+      `;
+    }).join("");
+
+    const colW = cw / daysInMonth;
+    const barW = Math.max(7, colW * 0.56);
+    let barsSvg = "";
+
+    for (let d = 1; d <= daysInMonth; d++) {
+      const iso = `${sleepMonth}-${String(d).padStart(2, "0")}`;
+      const cx = padL + (d - 0.5) * colW;
+      if (d === 1 || d % 2 === 0 || d === daysInMonth) {
+        barsSvg += `<text x="${cx}" y="${H - 10}" text-anchor="middle" fill="var(--text-muted)" font-size="10">${d}</text>`;
+      }
+      const log = monthLogs.find(l => l.date === iso);
+      if (log) {
+        const bedAx = timeToSleepAxisMin(log.bedtime);
+        const wakeAx = timeToSleepAxisMin(log.waketime);
+        const dur = calcSleepDurationMin(log.bedtime, log.waketime);
+        const color = dur >= 420 ? "var(--green)" : dur >= 360 ? "var(--accent)" : "var(--amber)";
+        const tipData = esc(`${log.date} | Отбой: ${log.bedtime} | Подъём: ${log.waketime} | Сон: ${fmtDuration(dur)}`);
+
+        if (wakeAx >= bedAx) {
+          const yTop = padT + ch - (wakeAx / 1439) * ch;
+          const yBot = padT + ch - (bedAx / 1439) * ch;
+          barsSvg += `<rect x="${cx - barW / 2}" y="${yTop}" width="${barW}" height="${Math.max(4, yBot - yTop)}" rx="4" fill="${color}" style="cursor:pointer;" onmousemove="showSleepTip(event,'${tipData}')" onmouseleave="hideSleepTip()" onclick="showSleepTip(event,'${tipData}')"></rect>`;
+        } else {
+          // Wraps past 12:00 noon
+          const y1Top = padT;
+          const y1Bot = padT + ch - (bedAx / 1439) * ch;
+          const y2Top = padT + ch - (wakeAx / 1439) * ch;
+          const y2Bot = padT + ch;
+          barsSvg += `
+            <rect x="${cx - barW / 2}" y="${y1Top}" width="${barW}" height="${Math.max(3, y1Bot - y1Top)}" rx="3" fill="${color}" onmousemove="showSleepTip(event,'${tipData}')" onmouseleave="hideSleepTip()"></rect>
+            <rect x="${cx - barW / 2}" y="${y2Top}" width="${barW}" height="${Math.max(3, y2Bot - y2Top)}" rx="3" fill="${color}" onmousemove="showSleepTip(event,'${tipData}')" onmouseleave="hideSleepTip()"></rect>
+          `;
+        }
+      }
+    }
+
+    return `
+      <div class="page-header">
+        <div>
+          <h1 class="page-title">Трекер сна</h1>
+          <div class="page-sub">Ось Y: снизу 12:01 → центр 00:00 → верх 12:00</div>
+        </div>
+        <div style="display:flex;gap:8px;align-items:center;">
+          <input type="month" value="${sleepMonth}" style="width:auto;" onchange="setSleepMonth(this.value)" />
+          <button class="btn btn-primary" onclick="openSleepModal()">+ Запись сна</button>
+        </div>
+      </div>
+
+      <div class="grid-3" style="margin-bottom:16px;">
+        <div class="card">
+          <div class="kpi-label">Средняя длительность</div>
+          <div class="kpi-value">${monthLogs.length ? fmtDuration(avgDur) : "—"}</div>
+          <div class="kpi-sub">Записей за месяц: ${monthLogs.length}</div>
+        </div>
+        <div class="card">
+          <div class="kpi-label">Средний отбой</div>
+          <div class="kpi-value">${axisToHHMM(avgBedAxis)}</div>
+          <div class="kpi-sub">Время засыпания</div>
+        </div>
+        <div class="card">
+          <div class="kpi-label">Средний подъём</div>
+          <div class="kpi-value">${axisToHHMM(avgWakeAxis)}</div>
+          <div class="kpi-sub">Время пробуждения</div>
+        </div>
+      </div>
+
+      <div class="card" style="margin-bottom:16px;">
+        <div class="card-header">
+          <h2 class="card-title">График сна за месяц (${sleepMonth})</h2>
+          <div style="display:flex;gap:10px;font-size:12px;">
+            <span style="color:var(--green);">■ ≥ 7ч</span>
+            <span style="color:var(--accent);">■ 6–7ч</span>
+            <span style="color:var(--amber);">■ &lt; 6ч</span>
+          </div>
+        </div>
+        <div class="chart-wrap">
+          <svg class="svg-chart" viewBox="0 0 ${W} ${H}">${yGrid}${barsSvg}</svg>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-header"><h2 class="card-title">Записи за ${sleepMonth}</h2></div>
+        ${monthLogs.length ? [...monthLogs].sort((a,b) => b.date.localeCompare(a.date)).map(l => `
+          <div class="list-item">
+            <div>
+              <strong>${l.date}</strong> • <span class="text-muted">${l.bedtime} → ${l.waketime}</span>
+            </div>
+            <div style="display:flex;align-items:center;gap:10px;">
+              <span class="badge badge-accent">${fmtDuration(calcSleepDurationMin(l.bedtime, l.waketime))}</span>
+              <button class="btn btn-xs btn-danger" onclick="deleteSleep('${l.id}')">✕</button>
+            </div>
+          </div>
+        `).join("") : `<div class="empty-state">За этот месяц записей сна нет</div>`}
+      </div>
+    `;
+  }
+
+  // =========================================================================
+  // 7. МОДАЛЬНЫЕ ОКНА И ДЕЙСТВИЯ
+  // =========================================================================
+  function openModal(html) {
+    document.getElementById("modal-content").innerHTML = html;
+    document.getElementById("modal-backdrop").classList.add("open");
+  }
+  window.closeModal = function() {
+    document.getElementById("modal-backdrop").classList.remove("open");
+  };
+
+  function esc(str) {
+    return String(str ?? "").replace(/[&<>"']/g, m => ({ "&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;" }[m]));
+  }
+
+  // Navigation
+  window.goPage = function(page) {
+    currentPage = page;
+    document.querySelectorAll(".nav-btn, .mobile-nav-btn").forEach(b => b.classList.toggle("active", b.dataset.page === page));
+    render();
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
+  document.querySelectorAll(".nav-btn, .mobile-nav-btn").forEach(b => b.addEventListener("click", () => goPage(b.dataset.page)));
+
+  // Theme
+  window.toggleTheme = function() {
+    const next = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
+    document.documentElement.dataset.theme = next;
+    localStorage.setItem(THEME_KEY, next);
+    document.getElementById("meta-theme-color").content = next === "dark" ? "#0f1117" : "#f3f5fa";
+  };
+  const savedTheme = localStorage.getItem(THEME_KEY);
+  if (savedTheme) {
+    document.documentElement.dataset.theme = savedTheme;
+    document.getElementById("meta-theme-color").content = savedTheme === "dark" ? "#0f1117" : "#f3f5fa";
+  }
+
+  window.requestNotifPermission = async function() {
+    if (!("Notification" in window)) return alert("Браузер не поддерживает уведомления.");
+    const res = await Notification.requestPermission();
+    if (res === "granted") {
+      checkDepositNotifications();
+      render();
+    }
+  };
+
+  // --- Finance modals & actions ---
+  window.setFinanceTab = (t) => { financeTab = t; render(); };
+  window.changeBaseCurrency = (c) => { state.settings.baseCurrency = c; saveState(); };
+
+  window.openAccountModal = function(editId = null) {
+    const acc = editId ? state.accounts.find(a => a.id === editId) : null;
+    openModal(`
+      <div class="modal-header">
+        <h3 class="modal-title">${acc ? "Редактировать счёт" : "Новый счёт / вклад"}</h3>
+        <button class="modal-close" onclick="closeModal()">×</button>
+      </div>
+      <form onsubmit="saveAccount(event, '${editId || ""}')">
+        <div class="field"><label>Название</label><input id="acc-name" required value="${esc(acc?.name || "")}" placeholder="Например: Тинькофф, Вклад 18%" /></div>
+        <div class="form-row">
+          <div class="field">
+            <label>Тип</label>
+            <select id="acc-type" onchange="document.getElementById('dep-fields').style.display=this.value==='deposit'?'grid':'none'">
+              <option value="account" ${acc?.type !== "deposit" ? "selected" : ""}>Счёт / Карта</option>
+              <option value="deposit" ${acc?.type === "deposit" ? "selected" : ""}>Вклад</option>
+            </select>
+          </div>
+          <div class="field">
+            <label>Валюта</label>
+            <select id="acc-cur">
+              ${Object.keys(CURRENCIES).map(c => `<option value="${c}" ${(acc?.currency || state.settings.baseCurrency) === c ? "selected" : ""}>${c} (${CURRENCIES[c].symbol})</option>`).join("")}
+            </select>
+          </div>
+        </div>
+        <div class="field"><label>Текущий баланс</label><input id="acc-bal" type="number" step="0.01" required value="${acc?.balance ?? 0}" /></div>
+        <div id="dep-fields" class="form-row" style="display:${acc?.type === "deposit" ? "grid" : "none"};">
+          <div class="field"><label>Дата окончания вклада</label><input id="acc-end" type="date" value="${acc?.endDate || ""}" /></div>
+          <div class="field"><label>Ставка (% годовых)</label><input id="acc-rate" type="number" step="0.1" value="${acc?.rate || ""}" placeholder="18" /></div>
+        </div>
+        <button class="btn btn-primary" style="width:100%;">Сохранить</button>
+      </form>
+    `);
+  };
+
+  window.saveAccount = function(e, editId) {
+    e.preventDefault();
+    const obj = {
+      id: editId || uid(),
+      name: document.getElementById("acc-name").value.trim(),
+      type: document.getElementById("acc-type").value,
+      currency: document.getElementById("acc-cur").value,
+      balance: Number(document.getElementById("acc-bal").value) || 0,
+      endDate: document.getElementById("acc-end").value || "",
+      rate: Number(document.getElementById("acc-rate").value) || 0
+    };
+    if (editId) state.accounts = state.accounts.map(a => a.id === editId ? obj : a);
+    else state.accounts.push(obj);
+    closeModal();
+    saveState();
+  };
+
+  window.deleteAccount = function(id) {
+    if (!confirm("Удалить счёт?")) return;
+    state.accounts = state.accounts.filter(a => a.id !== id);
+    saveState();
+  };
+
+  window.openTxModal = function() {
+    if (!state.accounts.length) return alert("Сначала создайте хотя бы один счёт.");
+    const firstAcc = state.accounts[0];
+    openModal(`
+      <div class="modal-header">
+        <h3 class="modal-title">Новая операция</h3>
+        <button class="modal-close" onclick="closeModal()">×</button>
+      </div>
+      <form onsubmit="saveTx(event)">
+        <div class="form-row">
+          <div class="field">
+            <label>Тип</label>
+            <select id="tx-type" onchange="document.getElementById('tx-to-wrap').style.display=this.value==='transfer'?'block':'none'">
+              <option value="expense">Расход</option>
+              <option value="income">Доход</option>
+              <option value="transfer">Перевод между счетами</option>
+            </select>
+          </div>
+          <div class="field"><label>Дата</label><input id="tx-date" type="date" value="${todayISO()}" required /></div>
+        </div>
+        <div class="field">
+          <label>Счёт</label>
+          <select id="tx-acc" onchange="updateTxConversion()">
+            ${state.accounts.map(a => `<option value="${a.id}">${esc(a.name)} (${a.currency})</option>`).join("")}
+          </select>
+        </div>
+        <div class="field" id="tx-to-wrap" style="display:none;">
+          <label>На счёт (для перевода)</label>
+          <select id="tx-to-acc">
+            ${state.accounts.map(a => `<option value="${a.id}">${esc(a.name)} (${a.currency})</option>`).join("")}
+          </select>
+        </div>
+        <div class="form-row">
+          <div class="field"><label>Сумма</label><input id="tx-amt" type="number" step="0.01" required oninput="updateTxConversion()" placeholder="1000" /></div>
+          <div class="field">
+            <label>Валюта операции</label>
+            <select id="tx-cur" onchange="updateTxConversion()">
+              ${Object.keys(CURRENCIES).map(c => `<option value="${c}" ${c === firstAcc.currency ? "selected" : ""}>${c} (${CURRENCIES[c].symbol})</option>`).join("")}
+            </select>
+          </div>
+        </div>
+        <div id="tx-conv-box" style="display:none;background:var(--bg);border:1px solid var(--border);border-radius:10px;padding:10px;margin-bottom:11px;">
+          <div style="font-size:12px;color:var(--accent);font-weight:600;margin-bottom:6px;">💱 Конвертация в валюту счёта</div>
+          <div class="form-row">
+            <div><label>Курс (1 ед. операции → счёт)</label><input id="tx-rate" type="number" step="0.0001" oninput="updateTxConvFromRate()" /></div>
+            <div><label>Итого по счёту</label><input id="tx-acc-amt" type="number" step="0.01" /></div>
+          </div>
+        </div>
+        <div class="form-row">
+          <div class="field"><label>Категория</label><input id="tx-cat" placeholder="Продукты, Зарплата..." /></div>
+          <div class="field"><label>Комментарий</label><input id="tx-note" placeholder="Необязательно" /></div>
+        </div>
+        <button class="btn btn-primary" style="width:100%;">Добавить операцию</button>
+      </form>
+    `);
+  };
+
+  window.updateTxConversion = function() {
+    const accId = document.getElementById("tx-acc")?.value;
+    const acc = state.accounts.find(a => a.id === accId);
+    const txCur = document.getElementById("tx-cur")?.value;
+    const amt = Number(document.getElementById("tx-amt")?.value) || 0;
+    const box = document.getElementById("tx-conv-box");
+    if (!acc || !box) return;
+    if (acc.currency !== txCur) {
+      box.style.display = "block";
+      const rate = convertAmount(1, txCur, acc.currency);
+      document.getElementById("tx-rate").value = Number(rate.toFixed(4));
+      document.getElementById("tx-acc-amt").value = Number((amt * rate).toFixed(2));
+    } else {
+      box.style.display = "none";
+    }
+  };
+
+  window.updateTxConvFromRate = function() {
+    const amt = Number(document.getElementById("tx-amt")?.value) || 0;
+    const rate = Number(document.getElementById("tx-rate")?.value) || 0;
+    document.getElementById("tx-acc-amt").value = Number((amt * rate).toFixed(2));
+  };
+
+  window.saveTx = function(e) {
+    e.preventDefault();
+    const type = document.getElementById("tx-type").value;
+    const accId = document.getElementById("tx-acc").value;
+    const acc = state.accounts.find(a => a.id === accId);
+    const amount = Number(document.getElementById("tx-amt").value) || 0;
+    const currency = document.getElementById("tx-cur").value;
+    const accountAmount = acc.currency !== currency ? (Number(document.getElementById("tx-acc-amt").value) || convertAmount(amount, currency, acc.currency)) : amount;
+
+    if (type === "income") acc.balance += accountAmount;
+    else if (type === "expense") acc.balance -= accountAmount;
+    else if (type === "transfer") {
+      const toAcc = state.accounts.find(a => a.id === document.getElementById("tx-to-acc").value);
+      acc.balance -= accountAmount;
+      if (toAcc && toAcc.id !== acc.id) {
+        toAcc.balance += convertAmount(amount, currency, toAcc.currency);
+      }
+    }
+
+    state.transactions.push({
+      id: uid(),
+      date: document.getElementById("tx-date").value,
+      type, accountId: accId, amount, currency, accountAmount,
+      category: document.getElementById("tx-cat").value.trim() || (type === "income" ? "Доход" : type === "transfer" ? "Перевод" : "Расход"),
+      note: document.getElementById("tx-note").value.trim()
+    });
+    closeModal();
+    saveState();
+  };
+
+  window.deleteTx = function(id) {
+    const tx = state.transactions.find(t => t.id === id);
+    if (!tx) return;
+    const acc = state.accounts.find(a => a.id === tx.accountId);
+    if (acc) {
+      if (tx.type === "income") acc.balance -= tx.accountAmount;
+      else if (tx.type === "expense") acc.balance += tx.accountAmount;
+    }
+    state.transactions = state.transactions.filter(t => t.id !== id);
+    saveState();
+  };
+
+  window.openRatesModal = function() {
+    const r = state.settings.ratesToRUB;
+    openModal(`
+      <div class="modal-header">
+        <h3 class="modal-title">Курсы валют (сколько ₽ за 1 единицу)</h3>
+        <button class="modal-close" onclick="closeModal()">×</button>
+      </div>
+      <form onsubmit="saveRates(event)">
+        <div class="field"><label>1 USD в RUB (₽)</label><input id="rate-usd" type="number" step="0.01" value="${r.USD}" required /></div>
+        <div class="field"><label>1 EUR в RUB (₽)</label><input id="rate-eur" type="number" step="0.01" value="${r.EUR}" required /></div>
+        <div class="field"><label>1 KZT в RUB (₽)</label><input id="rate-kzt" type="number" step="0.001" value="${r.KZT}" required /></div>
+        <button class="btn btn-primary" style="width:100%;">Сохранить курсы</button>
+      </form>
+    `);
+  };
+  window.saveRates = function(e) {
+    e.preventDefault();
+    state.settings.ratesToRUB = {
+      RUB: 1,
+      USD: Number(document.getElementById("rate-usd").value) || 92,
+      EUR: Number(document.getElementById("rate-eur").value) || 100,
+      KZT: Number(document.getElementById("rate-kzt").value) || 0.19
+    };
+    closeModal();
+    saveState();
+  };
+
+  window.openGoalModal = function() {
+    openModal(`
+      <div class="modal-header">
+        <h3 class="modal-title">Новая цель накопления</h3>
+        <button class="modal-close" onclick="closeModal()">×</button>
+      </div>
+      <form onsubmit="saveGoal(event)">
+        <div class="field"><label>Название цели</label><input id="g-name" required placeholder="Подушка безопасности, ПК..." /></div>
+        <div class="form-row">
+          <div class="field"><label>Целевая сумма</label><input id="g-target" type="number" required /></div>
+          <div class="field"><label>Уже накоплено</label><input id="g-saved" type="number" value="0" /></div>
+        </div>
+        <div class="form-row">
+          <div class="field"><label>Валюта</label><select id="g-cur">${Object.keys(CURRENCIES).map(c => `<option value="${c}" ${c===state.settings.baseCurrency?"selected":""}>${c}</option>`).join("")}</select></div>
+          <div class="field"><label>Срок (необязательно)</label><input id="g-dead" type="date" /></div>
+        </div>
+        <button class="btn btn-primary" style="width:100%;">Создать цель</button>
+      </form>
+    `);
+  };
+  window.saveGoal = function(e) {
+    e.preventDefault();
+    state.goals.push({
+      id: uid(),
+      name: document.getElementById("g-name").value.trim(),
+      target: Number(document.getElementById("g-target").value) || 1,
+      saved: Number(document.getElementById("g-saved").value) || 0,
+      currency: document.getElementById("g-cur").value,
+      deadline: document.getElementById("g-dead").value
+    });
+    closeModal();
+    saveState();
+  };
+  window.topUpGoal = function(id) {
+    const g = state.goals.find(x => x.id === id);
+    const val = prompt(`На сколько пополнить «${g.name}» (${g.currency})?`, "5000");
+    if (val && !isNaN(Number(val))) {
+      g.saved += Number(val);
+      saveState();
+    }
+  };
+  window.deleteGoal = (id) => { state.goals = state.goals.filter(g => g.id !== id); saveState(); };
+
+  window.openRecurringModal = function() {
+    if (!state.accounts.length) return alert("Сначала создайте счёт.");
+    openModal(`
+      <div class="modal-header">
+        <h3 class="modal-title">Регулярный платёж</h3>
+        <button class="modal-close" onclick="closeModal()">×</button>
+      </div>
+      <form onsubmit="saveRecurring(event)">
+        <div class="field"><label>Название</label><input id="r-name" required placeholder="Аренда, подписка, зарплата..." /></div>
+        <div class="form-row">
+          <div class="field"><label>Тип</label><select id="r-type"><option value="expense">Расход</option><option value="income">Доход</option></select></div>
+          <div class="field"><label>День месяца (1–31)</label><input id="r-day" type="number" min="1" max="31" value="1" required /></div>
+        </div>
+        <div class="form-row">
+          <div class="field"><label>Сумма</label><input id="r-amt" type="number" step="0.01" required /></div>
+          <div class="field"><label>Валюта</label><select id="r-cur">${Object.keys(CURRENCIES).map(c => `<option value="${c}" ${c===state.settings.baseCurrency?"selected":""}>${c}</option>`).join("")}</select></div>
+        </div>
+        <div class="form-row">
+          <div class="field"><label>Счёт</label><select id="r-acc">${state.accounts.map(a => `<option value="${a.id}">${esc(a.name)} (${a.currency})</option>`).join("")}</select></div>
+          <div class="field"><label>Категория</label><input id="r-cat" value="Регулярный" /></div>
+        </div>
+        <button class="btn btn-primary" style="width:100%;">Сохранить</button>
+      </form>
+    `);
+  };
+  window.saveRecurring = function(e) {
+    e.preventDefault();
+    state.recurring.push({
+      id: uid(),
+      name: document.getElementById("r-name").value.trim(),
+      type: document.getElementById("r-type").value,
+      dayOfMonth: Number(document.getElementById("r-day").value) || 1,
+      amount: Number(document.getElementById("r-amt").value) || 0,
+      currency: document.getElementById("r-cur").value,
+      accountId: document.getElementById("r-acc").value,
+      category: document.getElementById("r-cat").value.trim() || "Регулярный"
+    });
+    closeModal();
+    saveState();
+  };
+  window.runRecurring = function(id) {
+    const r = state.recurring.find(x => x.id === id);
+    const acc = state.accounts.find(a => a.id === r.accountId);
+    if (!acc) return alert("Счёт не найден");
+    const accAmt = convertAmount(r.amount, r.currency, acc.currency);
+    if (r.type === "income") acc.balance += accAmt;
+    else acc.balance -= accAmt;
+    state.transactions.push({
+      id: uid(), date: todayISO(), type: r.type, accountId: acc.id,
+      amount: r.amount, currency: r.currency, accountAmount: accAmt,
+      category: r.category, note: r.name
+    });
+    saveState();
+  };
+  window.deleteRecurring = (id) => { state.recurring = state.recurring.filter(r => r.id !== id); saveState(); };
+
+  // --- Habits modals & actions ---
+  window.toggleHabit = function(id, iso) {
+    const h = state.habits.find(x => x.id === id);
+    if (!h.logs) h.logs = {};
+    h.logs[iso] = h.logs[iso] ? 0 : 1;
+    saveState();
+  };
+  window.stepHabit = function(id, iso, dir) {
+    const h = state.habits.find(x => x.id === id);
+    if (!h.logs) h.logs = {};
+    h.logs[iso] = Math.max(0, (Number(h.logs[iso]) || 0) + dir * (Number(h.step) || 1));
+    saveState();
+  };
+  window.deleteHabit = (id) => { if (confirm("Удалить привычку?")) { state.habits = state.habits.filter(h => h.id !== id); saveState(); } };
+  window.setHabitChartDays = (d) => { habitChartDays = d; render(); };
+
+  window.openHabitModal = function() {
+    const dayNames = [{d:1,l:"Пн"},{d:2,l:"Вт"},{d:3,l:"Ср"},{d:4,l:"Чт"},{d:5,l:"Пт"},{d:6,l:"Сб"},{d:0,l:"Вс"}];
+    openModal(`
+      <div class="modal-header">
+        <h3 class="modal-title">Новая привычка</h3>
+        <button class="modal-close" onclick="closeModal()">×</button>
+      </div>
+      <form onsubmit="saveHabit(event)">
+        <div class="form-row">
+          <div class="field"><label>Название</label><input id="h-name" required placeholder="Вода, Чтение, Зарядка..." /></div>
+          <div class="field"><label>Эмодзи</label><input id="h-emoji" value="⚡" /></div>
+        </div>
+        <div class="field">
+          <label>Формат учёта</label>
+          <select id="h-type" onchange="document.getElementById('h-counter-fields').style.display=this.value==='counter'?'grid':'none'">
+            <option value="boolean">Галочка (Выполнил / Нет)</option>
+            <option value="counter">Счётчик (например, мл воды, страницы)</option>
+          </select>
+        </div>
+        <div id="h-counter-fields" class="form-row-3" style="display:none;">
+          <div class="field"><label>Цель</label><input id="h-target" type="number" value="2000" /></div>
+          <div class="field"><label>Шаг (+ / −)</label><input id="h-step" type="number" value="250" /></div>
+          <div class="field"><label>Ед. изм.</label><input id="h-unit" value="мл" /></div>
+        </div>
+        <div class="field">
+          <label>График</label>
+          <select id="h-sched" onchange="document.getElementById('h-days-box').style.display=this.value==='days'?'block':'none';document.getElementById('h-cycle-box').style.display=this.value==='cycle'?'grid':'none'">
+            <option value="days">По дням недели</option>
+            <option value="cycle">Сменный цикл (например, 2/2)</option>
+          </select>
+        </div>
+        <div id="h-days-box" class="field">
+          <label>Выберите дни</label>
+          <div class="day-pills" id="h-day-pills">
+            ${dayNames.map(x => `<button type="button" class="day-pill selected" data-day="${x.d}" onclick="this.classList.toggle('selected')">${x.l}</button>`).join("")}
+          </div>
+        </div>
+        <div id="h-cycle-box" class="form-row-3" style="display:none;">
+          <div class="field"><label>Активных дней</label><input id="h-on" type="number" min="1" value="2" /></div>
+          <div class="field"><label>Выходных дней</label><input id="h-off" type="number" min="1" value="2" /></div>
+          <div class="field"><label>Дата старта цикла</label><input id="h-start" type="date" value="${todayISO()}" /></div>
+        </div>
+        <button class="btn btn-primary" style="width:100%;">Создать привычку</button>
+      </form>
+    `);
+  };
+
+  window.saveHabit = function(e) {
+    e.preventDefault();
+    const days = [...document.querySelectorAll("#h-day-pills .day-pill.selected")].map(b => Number(b.dataset.day));
+    state.habits.push({
+      id: uid(),
+      name: document.getElementById("h-name").value.trim(),
+      emoji: document.getElementById("h-emoji").value.trim() || "⚡",
+      type: document.getElementById("h-type").value,
+      target: Number(document.getElementById("h-target").value) || 1,
+      step: Number(document.getElementById("h-step").value) || 1,
+      unit: document.getElementById("h-unit").value.trim(),
+      scheduleType: document.getElementById("h-sched").value,
+      days: days.length ? days : [0,1,2,3,4,5,6],
+      cycleOn: Number(document.getElementById("h-on").value) || 2,
+      cycleOff: Number(document.getElementById("h-off").value) || 2,
+      cycleStart: document.getElementById("h-start").value || todayISO(),
+      logs: {}
+    });
+    closeModal();
+    saveState();
+  };
+
+  // --- Workouts & Body modals ---
+  window.setSelectedExercise = (n) => { selectedExercise = n; render(); };
+
+  window.openWorkoutModal = function() {
+    openModal(`
+      <div class="modal-header">
+        <h3 class="modal-title">Записать тренировку</h3>
+        <button class="modal-close" onclick="closeModal()">×</button>
+      </div>
+      <form onsubmit="saveWorkout(event)">
+        <div class="form-row">
+          <div class="field"><label>Название</label><input id="w-title" required value="Тренировка" /></div>
+          <div class="field"><label>Дата</label><input id="w-date" type="date" value="${todayISO()}" required /></div>
+        </div>
+        <div id="w-ex-list" class="stack" style="gap:8px;margin-bottom:10px;"></div>
+        <button type="button" class="btn btn-sm" style="margin-bottom:12px;" onclick="addExRow()">+ Добавить упражнение</button>
+        <button class="btn btn-primary" style="width:100%;">Сохранить тренировку</button>
+      </form>
+    `);
+    addExRow();
+  };
+
+  window.addExRow = function() {
+    const wrap = document.getElementById("w-ex-list");
+    const div = document.createElement("div");
+    div.className = "ex-row";
+    div.style.cssText = "background:var(--bg);border:1px solid var(--border);border-radius:10px;padding:10px;";
+    div.innerHTML = `
+      <div class="field" style="margin-bottom:6px;"><input class="ex-name" required placeholder="Упражнение (Отжимания, Тяга резинки...)" /></div>
+      <div class="form-row-3">
+        <input class="ex-sets" type="number" min="1" value="3" placeholder="Подходы" />
+        <input class="ex-reps" type="number" min="1" value="12" placeholder="Повторы" />
+        <input class="ex-load" placeholder="Вес / резинка" />
+      </div>
+    `;
+    wrap.appendChild(div);
+  };
+
+  window.saveWorkout = function(e) {
+    e.preventDefault();
+    const exercises = [...document.querySelectorAll(".ex-row")].map(r => ({
+      name: r.querySelector(".ex-name").value.trim(),
+      sets: Number(r.querySelector(".ex-sets").value) || 1,
+      reps: Number(r.querySelector(".ex-reps").value) || 1,
+      load: r.querySelector(".ex-load").value.trim()
+    })).filter(x => x.name);
+    if (!exercises.length) return;
+    state.workouts.push({
+      id: uid(),
+      title: document.getElementById("w-title").value.trim(),
+      date: document.getElementById("w-date").value,
+      exercises
+    });
+    selectedExercise = exercises[0].name;
+    closeModal();
+    saveState();
+  };
+  window.deleteWorkout = (id) => { state.workouts = state.workouts.filter(w => w.id !== id); saveState(); };
+
+  window.openBodyModal = function() {
+    openModal(`
+      <div class="modal-header">
+        <h3 class="modal-title">Замер веса и состава тела</h3>
+        <button class="modal-close" onclick="closeModal()">×</button>
+      </div>
+      <form onsubmit="saveBodyMetric(event)">
+        <div class="form-row">
+          <div class="field"><label>Дата</label><input id="bm-date" type="date" value="${todayISO()}" required /></div>
+          <div class="field"><label>Вес (кг)</label><input id="bm-weight" type="number" step="0.1" required placeholder="80.0" /></div>
+        </div>
+        <div class="form-row">
+          <div class="field"><label>% жира (необяз.)</label><input id="bm-fat" type="number" step="0.1" placeholder="16.0" /></div>
+          <div class="field"><label>% мышц (необяз.)</label><input id="bm-muscle" type="number" step="0.1" placeholder="42.0" /></div>
+        </div>
+        <button class="btn btn-primary" style="width:100%;">Сохранить замер</button>
+      </form>
+    `);
+  };
+  window.saveBodyMetric = function(e) {
+    e.preventDefault();
+    state.bodyMetrics.push({
+      id: uid(),
+      date: document.getElementById("bm-date").value,
+      weight: Number(document.getElementById("bm-weight").value),
+      fat: Number(document.getElementById("bm-fat").value) || null,
+      muscle: Number(document.getElementById("bm-muscle").value) || null
+    });
+    closeModal();
+    saveState();
+  };
+  window.deleteBodyMetric = (id) => { state.bodyMetrics = state.bodyMetrics.filter(m => m.id !== id); saveState(); };
+
+  // --- Sleep modals & tooltips ---
+  window.setSleepMonth = (m) => { sleepMonth = m; render(); };
+  window.showSleepTip = function(ev, text) {
+    const tip = document.getElementById("sleep-tooltip");
+    tip.textContent = text;
+    tip.style.display = "block";
+    tip.style.left = Math.min(window.innerWidth - 260, ev.clientX + 12) + "px";
+    tip.style.top = Math.max(10, ev.clientY - 40) + "px";
+  };
+  window.hideSleepTip = () => { document.getElementById("sleep-tooltip").style.display = "none"; };
+
+  window.openSleepModal = function() {
+    openModal(`
+      <div class="modal-header">
+        <h3 class="modal-title">Запись сна</h3>
+        <button class="modal-close" onclick="closeModal()">×</button>
+      </div>
+      <form onsubmit="saveSleep(event)">
+        <div class="field"><label>Дата пробуждения</label><input id="s-date" type="date" value="${todayISO()}" required /></div>
+        <div class="form-row">
+          <div class="field"><label>Во сколько лёг (отбой)</label><input id="s-bed" type="time" value="23:30" required /></div>
+          <div class="field"><label>Во сколько встал (подъём)</label><input id="s-wake" type="time" value="07:30" required /></div>
+        </div>
+        <button class="btn btn-primary" style="width:100%;">Сохранить сон</button>
+      </form>
+    `);
+  };
+  window.saveSleep = function(e) {
+    e.preventDefault();
+    const date = document.getElementById("s-date").value;
+    state.sleepLogs = state.sleepLogs.filter(l => l.date !== date);
+    state.sleepLogs.push({
+      id: uid(),
+      date,
+      bedtime: document.getElementById("s-bed").value,
+      waketime: document.getElementById("s-wake").value
+    });
+    sleepMonth = date.slice(0, 7);
+    closeModal();
+    saveState();
+  };
+  window.deleteSleep = (id) => { state.sleepLogs = state.sleepLogs.filter(s => s.id !== id); saveState(); };
+
+  // --- Cloud Sync & Backup Modals ---
+  window.openSyncModal = function() {
+    const configured = isFirebaseConfigured();
+    const code = localStorage.getItem(SYNC_CODE_KEY) || "";
+    openModal(`
+      <div class="modal-header">
+        <h3 class="modal-title">☁️ Облачная синхронизация (ПК ↔ Телефон)</h3>
+        <button class="modal-close" onclick="closeModal()">×</button>
+      </div>
+      ${configured ? `
+        <p style="margin-top:0;color:var(--text-muted);font-size:13px;">
+          Придумай любой секретный код профиля (латиница и цифры) и введи <b>одинаковый код</b> на ПК и на телефоне. Данные будут синхронизироваться автоматически в реальном времени.
+        </p>
+        ${syncErrorMsg ? `<div class="alert-banner" style="background:var(--red-soft);border-color:var(--red);font-size:12.5px;">Ошибка: ${esc(syncErrorMsg)}</div>` : ""}
+        <form onsubmit="applySyncCode(event)">
+          <div class="field">
+            <label>Секретный код профиля</label>
+            <input id="sync-code-input" value="${esc(code)}" placeholder="Например: alex-lifeos-2026" required />
+          </div>
+          <div style="display:flex;gap:8px;">
+            <button class="btn btn-primary" style="flex:1;">Подключить облако</button>
+            ${code ? `<button type="button" class="btn btn-danger" onclick="disconnectSync()">Отключить</button>` : ""}
+          </div>
+        </form>
+      ` : `
+        <div class="alert-banner" style="margin-bottom:12px;">
+          <div><b>Firebase ещё не подключён.</b> Сейчас данные сохраняются только в этом браузере.</div>
+        </div>
+        <p style="font-size:13px;color:var(--text-muted);line-height:1.5;">
+          Чтобы включить синхронизацию между ПК и телефоном:<br/>
+          1. Создай бесплатный проект в <b>Firebase Console</b>.<br/>
+          2. Включи <b>Firestore Database</b> и <b>Authentication → Anonymous</b>.<br/>
+          3. Открой файл <code>index.html</code> в блокноте/редакторе, найди блок <code>FIREBASE_CONFIG</code> в самом верху скрипта и вставь туда свои ключи.
+        </p>
+      `}
+    `);
+  };
+
+  window.applySyncCode = function(e) {
+    e.preventDefault();
+    const code = document.getElementById("sync-code-input").value.trim();
+    if (!code) return;
+    localStorage.setItem(SYNC_CODE_KEY, code);
+    closeModal();
+    initFirebaseSync();
+  };
+
+  window.disconnectSync = function() {
+    localStorage.removeItem(SYNC_CODE_KEY);
+    if (fbUnsub) { fbUnsub(); fbUnsub = null; }
+    fbDocRef = null;
+    syncStatus = "local";
+    updateSyncUI();
+    closeModal();
+  };
+
+  window.openBackupModal = function() {
+    openModal(`
+      <div class="modal-header">
+        <h3 class="modal-title">💾 Резервная копия (JSON)</h3>
+        <button class="modal-close" onclick="closeModal()">×</button>
+      </div>
+      <p style="margin-top:0;color:var(--text-muted);font-size:13px;">Можно скачать все данные в файл или восстановить из бэкапа.</p>
+      <div class="stack" style="gap:10px;">
+        <button class="btn btn-primary" onclick="exportJSON()">⬇️ Скачать бэкап (JSON)</button>
+        <div>
+          <label>Восстановить из файла JSON</label>
+          <input type="file" accept=".json" onchange="importJSON(event)" />
+        </div>
+        <button class="btn btn-danger" onclick="resetDemoData()">🗑️ Очистить все данные</button>
+      </div>
+    `);
+  };
+
+  window.exportJSON = function() {
+    const blob = new Blob([JSON.stringify(state, null, 2)], { type: "application/json" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = `lifeos-backup-${todayISO()}.json`;
+    a.click();
+  };
+
+  window.importJSON = function(e) {
+    const file = e.target.files[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        const parsed = JSON.parse(reader.result);
+        if (!parsed.settings || !Array.isArray(parsed.accounts)) throw new Error("Неверный формат файла");
+        state = parsed;
+        closeModal();
+        saveState();
+        alert("Данные успешно восстановлены!");
+      } catch (err) {
+        alert("Ошибка импорта: " + err.message);
+      }
+    };
+    reader.readAsText(file);
+  };
+
+  window.resetDemoData = function() {
+    if (!confirm("Очистить все записи и начать с чистого листа?")) return;
+    state = {
+      updatedAt: Date.now(),
+      settings: state.settings,
+      accounts: [], transactions: [], goals: [], recurring: [],
+      habits: [], workouts: [], bodyMetrics: [], sleepLogs: []
+    };
+    closeModal();
+    saveState();
+  };
+
+  // Start app
+  render();
+  updateSyncUI();
+  checkDepositNotifications();
+  initFirebaseSync();
+</script>
+</body>
+</html>
