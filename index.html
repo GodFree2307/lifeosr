@@ -12,7 +12,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="LifeOS" />
   <meta name="application-name" content="LifeOS" />
-  <meta name="description" content="Персональный трекер финансов, привычек, тренировок и сна с облачной синхронизацией." />
+  <meta name="description" content="Персональный трекер финансов, привычек, тренировок и сна с умной облачной синхронизацией." />
   <link id="pwa-icon" rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='112' fill='%230f1117'/%3E%3Cpath d='M256 92L392 256L256 420L120 256Z' fill='none' stroke='%236366f1' stroke-width='28'/%3E%3Ccircle cx='256' cy='256' r='44' fill='%2310b981'/%3E%3C/svg%3E" />
   <link rel="apple-touch-icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='112' fill='%230f1117'/%3E%3Cpath d='M256 92L392 256L256 420L120 256Z' fill='none' stroke='%236366f1' stroke-width='28'/%3E%3Ccircle cx='256' cy='256' r='44' fill='%2310b981'/%3E%3C/svg%3E" />
   <link id="pwa-manifest" rel="manifest" href="" />
@@ -160,6 +160,38 @@
     .mobile-nav-btn.active { color: var(--accent); font-weight: 600; }
     .mobile-nav-btn span:first-child { font-size: 18px; }
 
+    /* Mobile Floating Action Button (+) */
+    .fab-backdrop {
+      display: none; position: fixed; inset: 0; z-index: 55;
+      background: rgba(0,0,0,0.45); backdrop-filter: blur(2px);
+    }
+    .fab-backdrop.open { display: block; }
+    .fab-wrap {
+      display: none;
+      position: fixed; right: 16px; bottom: calc(74px + var(--safe-bottom));
+      z-index: 60; flex-direction: column; align-items: flex-end; gap: 10px;
+    }
+    .fab-menu {
+      display: none; flex-direction: column; align-items: flex-end; gap: 8px;
+    }
+    .fab-menu.open { display: flex; }
+    .fab-item {
+      display: inline-flex; align-items: center; gap: 8px;
+      padding: 10px 14px; border-radius: 999px;
+      background: var(--bg-elev); border: 1px solid var(--border);
+      color: var(--text); font-size: 13.5px; font-weight: 600;
+      box-shadow: 0 8px 20px rgba(0,0,0,0.4); cursor: pointer;
+    }
+    .fab-main {
+      width: 54px; height: 54px; border-radius: 50%;
+      background: var(--accent); border: none; color: #fff;
+      font-size: 28px; line-height: 1; font-weight: 400;
+      display: grid; place-items: center; cursor: pointer;
+      box-shadow: 0 10px 26px rgba(99,102,241,0.45);
+      transition: transform 0.2s;
+    }
+    .fab-main.open { transform: rotate(45deg); background: var(--red); }
+
     /* Main content */
     .main {
       flex: 1; padding: 24px 28px 40px; max-width: 1220px; width: 100%; margin: 0 auto;
@@ -184,7 +216,7 @@
     }
     .card-header {
       display: flex; align-items: center; justify-content: space-between;
-      gap: 10px; margin-bottom: 12px;
+      gap: 10px; margin-bottom: 12px; flex-wrap: wrap;
     }
     .card-title { font-size: 15px; font-weight: 600; margin: 0; }
     .kpi-label { color: var(--text-muted); font-size: 12px; margin-bottom: 4px; }
@@ -200,6 +232,7 @@
       transition: all 0.15s; white-space: nowrap;
     }
     .btn:hover { border-color: var(--accent); }
+    .btn:disabled { opacity: 0.4; cursor: not-allowed; }
     .btn-primary { background: var(--accent); border-color: var(--accent); color: #fff; }
     .btn-primary:hover { filter: brightness(1.1); }
     .btn-green { background: var(--green-soft); border-color: var(--green); color: var(--green); }
@@ -212,12 +245,11 @@
       border: 1px solid var(--border); background: var(--bg);
       color: var(--text); font-size: 13.5px; font-family: inherit;
     }
-    input:focus, select:focus, textarea:focus {
-      outline: none; border-color: var(--accent);
-    }
+    input:focus, select:focus, textarea:focus { outline: none; border-color: var(--accent); }
     label { display: block; font-size: 12px; color: var(--text-muted); margin-bottom: 4px; }
     .form-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
     .form-row-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+    .form-row-4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
     .field { margin-bottom: 11px; }
 
     /* Subtabs */
@@ -247,7 +279,10 @@
       display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px;
       padding: 12px 16px; border-radius: var(--radius);
       background: var(--amber-soft); border: 1px solid rgba(245, 158, 11, 0.35);
-      color: var(--text); margin-bottom: 14px;
+      color: var(--text); margin-bottom: 10px;
+    }
+    .alert-banner.urgent {
+      background: var(--red-soft); border-color: rgba(239, 68, 68, 0.4);
     }
 
     /* Lists */
@@ -263,7 +298,7 @@
     }
     .progress-fill { height: 100%; border-radius: 999px; background: var(--accent); transition: width 0.25s; }
 
-    /* Habit controls */
+    /* Habit controls & Day rating */
     .habit-check {
       width: 34px; height: 34px; border-radius: 10px;
       border: 2px solid var(--border); background: transparent;
@@ -279,6 +314,34 @@
       color: var(--text); font-size: 16px; cursor: pointer;
     }
 
+    .date-switcher {
+      display: inline-flex; align-items: center; gap: 6px;
+      background: var(--bg); border: 1px solid var(--border);
+      border-radius: var(--radius-sm); padding: 4px 6px;
+    }
+    .date-switcher input[type="date"] {
+      width: auto; border: none; background: transparent; padding: 3px 4px; font-size: 13px;
+    }
+
+    .rating-row { display: flex; gap: 6px; flex-wrap: wrap; }
+    .rating-btn {
+      flex: 1; min-width: 48px; padding: 8px 6px; border-radius: var(--radius-sm);
+      border: 1px solid var(--border); background: var(--bg);
+      color: var(--text-muted); font-size: 13px; font-weight: 600;
+      cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 4px;
+      transition: all 0.15s;
+    }
+    .rating-btn:hover { border-color: var(--accent); color: var(--text); }
+    .rating-btn.active { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
+
+    .tag-pills { display: flex; gap: 6px; flex-wrap: wrap; }
+    .tag-pill {
+      padding: 5px 10px; border-radius: 999px; font-size: 12px; font-weight: 500;
+      border: 1px solid var(--border); background: var(--bg); color: var(--text-muted);
+      cursor: pointer;
+    }
+    .tag-pill.selected { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); font-weight: 600; }
+
     /* Modals */
     .modal-backdrop {
       position: fixed; inset: 0; z-index: 100;
@@ -288,7 +351,7 @@
     .modal-backdrop.open { display: flex; }
     .modal {
       background: var(--bg-elev); border: 1px solid var(--border);
-      border-radius: var(--radius); width: 100%; max-width: 520px;
+      border-radius: var(--radius); width: 100%; max-width: 540px;
       max-height: 90vh; overflow-y: auto; padding: 20px;
       box-shadow: 0 20px 50px rgba(0, 0, 0, 0.45);
     }
@@ -309,7 +372,11 @@
       position: fixed; z-index: 200; pointer-events: none;
       background: var(--bg-elev); border: 1px solid var(--accent);
       border-radius: 10px; padding: 8px 11px; font-size: 12px;
-      box-shadow: 0 10px 25px rgba(0,0,0,0.4); display: none;
+      box-shadow: 0 10px 25px rgba(0,0,0,0.4); display: none; max-width: 280px;
+    }
+
+    .donut-layout {
+      display: grid; grid-template-columns: 200px 1fr; gap: 20px; align-items: center;
     }
 
     /* Day pills */
@@ -330,10 +397,11 @@
       .sidebar { display: none; }
       .mobile-header { display: flex; }
       .mobile-nav { display: grid; }
-      .main { padding: 14px 14px calc(82px + var(--safe-bottom)); }
+      .fab-wrap { display: flex; }
+      .main { padding: 14px 14px calc(92px + var(--safe-bottom)); }
       .grid-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-      .grid-3, .grid-2 { grid-template-columns: 1fr; }
-      .form-row-3 { grid-template-columns: 1fr; }
+      .grid-3, .grid-2, .donut-layout { grid-template-columns: 1fr; }
+      .form-row-3, .form-row-4 { grid-template-columns: 1fr; }
     }
   </style>
 </head>
@@ -350,6 +418,7 @@
       <span id="mobile-sync-label">Синхр.</span>
     </button>
     <button class="btn btn-sm" onclick="toggleTheme()" title="Сменить тему">🌓</button>
+    <button class="btn btn-sm" onclick="openBackupModal()" title="Бэкап">💾</button>
   </div>
 </div>
 
@@ -389,6 +458,18 @@
   <button class="mobile-nav-btn" data-page="sleep"><span>🌙</span><span>Сон</span></button>
 </nav>
 
+<!-- Mobile Quick Action (+) Button -->
+<div class="fab-backdrop" id="fab-backdrop" onclick="toggleFab(false)"></div>
+<div class="fab-wrap">
+  <div class="fab-menu" id="fab-menu">
+    <button class="fab-item" onclick="toggleFab(false);openTxModal()">💳 Операция</button>
+    <button class="fab-item" onclick="toggleFab(false);openSleepModal()">🌙 Записать сон</button>
+    <button class="fab-item" onclick="toggleFab(false);openWorkoutModal()">🏋️ Тренировка</button>
+    <button class="fab-item" onclick="toggleFab(false);goPage('habits')">⚡ Привычки / Итог дня</button>
+  </div>
+  <button class="fab-main" id="fab-main" onclick="toggleFab()" aria-label="Быстрое добавление">+</button>
+</div>
+
 <div class="modal-backdrop" id="modal-backdrop" onclick="if(event.target===this) closeModal()">
   <div class="modal" id="modal-content"></div>
 </div>
@@ -398,25 +479,20 @@
   // =========================================================================
   // 1. НАСТРОЙКА FIREBASE ДЛЯ ОБЛАЧНОЙ СИНХРОНИЗАЦИИ (ПК ↔ ТЕЛЕФОН)
   // =========================================================================
-  // Вставь сюда свой объект firebaseConfig из Firebase Console:
-  // Project Settings -> Your apps -> Web app (</>) -> SDK setup and configuration
-  //
-  // Пока здесь стоят значения-заглушки ("YOUR_..."), приложение работает локально
-  // в памяти браузера (localStorage). Как только вставишь реальные ключи,
-  // автоматически включится облачная синхронизация в реальном времени!
+  // Вставь сюда свои ключи из Firebase Console (Project Settings -> Web app).
+  // Обязательно оставь название константы заглавными: FIREBASE_CONFIG
   // =========================================================================
   const FIREBASE_CONFIG = {
-  apiKey: "AIzaSyCLEFBSf19guH1cLvFKFV0e7ZI5a7d_LLc",
-  authDomain: "lifeos-674b0.firebaseapp.com",
-  projectId: "lifeos-674b0",
-  storageBucket: "lifeos-674b0.firebasestorage.app",
-  messagingSenderId: "1083268511471",
-  appId: "1:1083268511471:web:ecb466c6e198af34e78d1a",
-  measurementId: "G-PL819R13XX"
-};
+    apiKey: "YOUR_API_KEY",
+    authDomain: "YOUR_PROJECT_ID.firebaseapp.com",
+    projectId: "YOUR_PROJECT_ID",
+    storageBucket: "YOUR_PROJECT_ID.appspot.com",
+    messagingSenderId: "YOUR_MESSAGING_SENDER_ID",
+    appId: "YOUR_APP_ID"
+  };
 
   // =========================================================================
-  // 2. ИНИЦИАЛИЗАЦИЯ PWA MANIFEST (ДЛЯ ПОЛНОЭКРАННОГО РЕЖИМА НА ТЕЛЕФОНЕ)
+  // 2. ИНИЦИАЛИЗАЦИЯ PWA MANIFEST
   // =========================================================================
   (function initPwaManifest() {
     const iconSvg = "data:image/svg+xml," + encodeURIComponent(
@@ -426,10 +502,11 @@
         <circle cx='256' cy='256' r='44' fill='#10b981'/>
       </svg>`
     );
+    const baseUrl = window.location.href.split("#")[0].split("?")[0];
     const manifest = {
       name: "LifeOS — Трекер жизни",
       short_name: "LifeOS",
-      start_url: "./",
+      start_url: baseUrl.startsWith("http") ? baseUrl : "./",
       display: "standalone",
       background_color: "#0f1117",
       theme_color: "#0f1117",
@@ -453,12 +530,22 @@
     EUR: { symbol: "€", name: "Евро" }
   };
 
+  const SLEEP_TAGS = ["Смена", "Кофе", "Поздно лёг", "Стресс", "Тренировка", "Просыпался", "Отличный сон"];
+  const DAY_RATINGS = [
+    { v: 1, emoji: "😫", label: "1" },
+    { v: 2, emoji: "😕", label: "2" },
+    { v: 3, emoji: "😐", label: "3" },
+    { v: 4, emoji: "🙂", label: "4" },
+    { v: 5, emoji: "🔥", label: "5" }
+  ];
+  const CAT_COLORS = ["#6366f1", "#10b981", "#f59e0b", "#ef4444", "#06b6d4", "#ec4899", "#8b5cf6", "#14b8a6", "#f97316", "#64748b"];
+
   const todayISO = () => {
     const d = new Date();
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
   };
-  const offsetISO = (days) => {
-    const d = new Date();
+  const offsetISO = (days, fromIso = null) => {
+    const d = fromIso ? new Date(fromIso + "T00:00:00") : new Date();
     d.setDate(d.getDate() + days);
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
   };
@@ -466,54 +553,192 @@
 
   function createDefaultState() {
     const t = todayISO();
+    const now = Date.now();
     return {
-      updatedAt: Date.now(),
+      updatedAt: now,
+      settingsUpdatedAt: now,
+      deletedIds: {},
       settings: {
         baseCurrency: "RUB",
         ratesToRUB: { RUB: 1, KZT: 0.19, USD: 92, EUR: 100 }
       },
       accounts: [
-        { id: "acc1", name: "Основная карта", type: "account", currency: "RUB", balance: 45000 },
-        { id: "acc2", name: "Накопительный вклад", type: "deposit", currency: "RUB", balance: 150000, rate: 18, endDate: offsetISO(5) }
+        { id: "acc1", name: "Основная карта", type: "account", currency: "RUB", balance: 45000, updatedAt: now },
+        { id: "acc2", name: "Накопительный вклад", type: "deposit", currency: "RUB", balance: 150000, rate: 18, endDate: offsetISO(5), updatedAt: now }
       ],
       transactions: [
-        { id: "tx1", date: offsetISO(-2), type: "income", accountId: "acc1", amount: 65000, currency: "RUB", accountAmount: 65000, category: "Зарплата", note: "Аванс" },
-        { id: "tx2", date: offsetISO(-1), type: "expense", accountId: "acc1", amount: 3400, currency: "RUB", accountAmount: 3400, category: "Продукты", note: "Супермаркет" }
+        { id: "tx1", date: offsetISO(-2), type: "income", accountId: "acc1", amount: 65000, currency: "RUB", accountAmount: 65000, category: "Зарплата", note: "Аванс", updatedAt: now },
+        { id: "tx2", date: offsetISO(-1), type: "expense", accountId: "acc1", amount: 3400, currency: "RUB", accountAmount: 3400, category: "Продукты", note: "Супермаркет", updatedAt: now }
       ],
       goals: [
-        { id: "g1", name: "Переезд / Подушка", target: 300000, saved: 150000, currency: "RUB", deadline: offsetISO(180) }
+        { id: "g1", name: "Подушка безопасности", target: 300000, saved: 150000, currency: "RUB", deadline: offsetISO(180), updatedAt: now }
       ],
       recurring: [
-        { id: "r1", name: "Интернет и связь", type: "expense", amount: 1200, currency: "RUB", accountId: "acc1", category: "Связь", dayOfMonth: 10 }
+        { id: "r1", name: "Интернет и связь", type: "expense", amount: 1200, currency: "RUB", accountId: "acc1", category: "Связь", dayOfMonth: 10, updatedAt: now }
       ],
+      debts: [],
       habits: [
-        { id: "h1", name: "Вода", emoji: "💧", type: "counter", target: 2000, step: 250, unit: "мл", scheduleType: "days", days: [1,2,3,4,5,6,0], logs: { [t]: 750 } },
-        { id: "h2", name: "Учёба (Аналитика)", emoji: "📘", type: "boolean", scheduleType: "cycle", cycleOn: 2, cycleOff: 2, cycleStart: offsetISO(-2), logs: {} }
+        { id: "h1", name: "Вода", emoji: "💧", type: "counter", target: 2000, step: 250, unit: "мл", scheduleType: "days", days: [1,2,3,4,5,6,0], logs: { [t]: 750 }, logUpdatedAt: { [t]: now }, updatedAt: now },
+        { id: "h2", name: "Учёба", emoji: "📘", type: "boolean", scheduleType: "cycle", cycleOn: 2, cycleOff: 2, cycleStart: offsetISO(-2), logs: {}, logUpdatedAt: {}, updatedAt: now }
       ],
+      dailyCheckins: {},
       workouts: [
         { id: "w1", date: offsetISO(-1), title: "Домашняя (резинки + корпус)", exercises: [
           { name: "Отжимания", sets: 3, reps: 15, load: "Свой вес" },
           { name: "Приседания", sets: 3, reps: 20, load: "Резинка" }
-        ]}
+        ], updatedAt: now }
+      ],
+      workoutTemplates: [
+        { id: "wt1", title: "Домашняя: корпус + резинки", exercises: [
+          { name: "Отжимания", sets: 3, reps: 20, load: "Свой вес" },
+          { name: "Приседания", sets: 3, reps: 20, load: "Резинка" },
+          { name: "Тяга резинки к поясу", sets: 3, reps: 15, load: "Резинка" }
+        ], updatedAt: now }
       ],
       bodyMetrics: [
-        { id: "bm1", date: offsetISO(-14), weight: 80.5, fat: 16.5, muscle: 42.0 },
-        { id: "bm2", date: t, weight: 80.0, fat: 16.0, muscle: 42.3 }
+        { id: "bm1", date: offsetISO(-14), weight: 80.5, fat: 16.5, muscle: 42.0, updatedAt: now },
+        { id: "bm2", date: t, weight: 80.0, fat: 16.0, muscle: 42.3, updatedAt: now }
       ],
       sleepLogs: [
-        { id: "s1", date: offsetISO(-3), bedtime: "23:40", waketime: "07:10" },
-        { id: "s2", date: offsetISO(-2), bedtime: "00:30", waketime: "08:00" },
-        { id: "s3", date: offsetISO(-1), bedtime: "23:15", waketime: "06:45" }
+        { id: "s1", date: offsetISO(-3), bedtime: "23:40", waketime: "07:10", quality: 4, tags: [], updatedAt: now },
+        { id: "s2", date: offsetISO(-2), bedtime: "00:30", waketime: "08:00", quality: 3, tags: ["Поздно лёг"], updatedAt: now },
+        { id: "s3", date: offsetISO(-1), bedtime: "23:15", waketime: "06:45", quality: 5, tags: ["Отличный сон"], updatedAt: now }
       ]
     };
+  }
+
+  function normalizeState(s) {
+    if (!s || typeof s !== "object") return createDefaultState();
+    const fallbackTs = s.updatedAt || Date.now();
+    if (!s.deletedIds || typeof s.deletedIds !== "object") s.deletedIds = {};
+    if (!s.settingsUpdatedAt) s.settingsUpdatedAt = fallbackTs;
+    if (!s.dailyCheckins || typeof s.dailyCheckins !== "object") s.dailyCheckins = {};
+    ["accounts", "transactions", "goals", "recurring", "debts", "habits", "workouts", "workoutTemplates", "bodyMetrics", "sleepLogs"].forEach(k => {
+      if (!Array.isArray(s[k])) s[k] = [];
+      s[k].forEach(item => {
+        if (!item.updatedAt) item.updatedAt = fallbackTs;
+        if (k === "habits") {
+          if (!item.logs || typeof item.logs !== "object") item.logs = {};
+          if (!item.logUpdatedAt || typeof item.logUpdatedAt !== "object") item.logUpdatedAt = {};
+        }
+      });
+    });
+    return s;
+  }
+
+  // =========================================================================
+  // 4. УМНОЕ СЛИЯНИЕ ДАННЫХ (SMART MERGE — ЗАЩИТА ОТ ПЕРЕЗАПИСИ)
+  // =========================================================================
+  function mergeHabit(localH, remoteH) {
+    const base = (remoteH.updatedAt || 0) > (localH.updatedAt || 0) ? { ...remoteH } : { ...localH };
+    const mergedLogs = {};
+    const mergedLogTs = {};
+    const allDates = new Set([...Object.keys(localH.logs || {}), ...Object.keys(remoteH.logs || {})]);
+    allDates.forEach(d => {
+      const lTs = (localH.logUpdatedAt && localH.logUpdatedAt[d]) || localH.updatedAt || 0;
+      const rTs = (remoteH.logUpdatedAt && remoteH.logUpdatedAt[d]) || remoteH.updatedAt || 0;
+      const inL = localH.logs && d in localH.logs;
+      const inR = remoteH.logs && d in remoteH.logs;
+      if (inL && !inR) {
+        mergedLogs[d] = localH.logs[d];
+        mergedLogTs[d] = lTs;
+      } else if (!inL && inR) {
+        mergedLogs[d] = remoteH.logs[d];
+        mergedLogTs[d] = rTs;
+      } else if (rTs >= lTs) {
+        mergedLogs[d] = remoteH.logs[d];
+        mergedLogTs[d] = rTs;
+      } else {
+        mergedLogs[d] = localH.logs[d];
+        mergedLogTs[d] = lTs;
+      }
+    });
+    base.logs = mergedLogs;
+    base.logUpdatedAt = mergedLogTs;
+    base.updatedAt = Math.max(localH.updatedAt || 0, remoteH.updatedAt || 0);
+    return base;
+  }
+
+  function mergeArrayById(localArr, remoteArr, deletedIds, customMerge = null) {
+    const map = new Map();
+    (localArr || []).forEach(item => map.set(item.id, item));
+    (remoteArr || []).forEach(rItem => {
+      const lItem = map.get(rItem.id);
+      if (!lItem) {
+        map.set(rItem.id, rItem);
+      } else if (customMerge) {
+        map.set(rItem.id, customMerge(lItem, rItem));
+      } else {
+        map.set(rItem.id, (rItem.updatedAt || 0) >= (lItem.updatedAt || 0) ? rItem : lItem);
+      }
+    });
+    const result = [];
+    map.forEach((item, id) => {
+      const delTs = deletedIds[id] || 0;
+      if (delTs && delTs >= (item.updatedAt || 0)) return;
+      result.push(item);
+    });
+    return result;
+  }
+
+  function mergeStates(localRaw, remoteRaw) {
+    const local = normalizeState(JSON.parse(JSON.stringify(localRaw)));
+    const remote = normalizeState(JSON.parse(JSON.stringify(remoteRaw)));
+
+    const deletedIds = { ...local.deletedIds };
+    Object.entries(remote.deletedIds || {}).forEach(([id, ts]) => {
+      deletedIds[id] = Math.max(deletedIds[id] || 0, ts || 0);
+    });
+
+    // Clean old tombstones (> 90 days)
+    const cutoff = Date.now() - 90 * 86400000;
+    Object.keys(deletedIds).forEach(id => { if (deletedIds[id] < cutoff) delete deletedIds[id]; });
+
+    const dailyCheckins = { ...local.dailyCheckins };
+    Object.entries(remote.dailyCheckins || {}).forEach(([date, rEntry]) => {
+      const lEntry = dailyCheckins[date];
+      if (!lEntry || (rEntry.updatedAt || 0) >= (lEntry.updatedAt || 0)) {
+        dailyCheckins[date] = rEntry;
+      }
+    });
+
+    const useRemoteSettings = (remote.settingsUpdatedAt || 0) >= (local.settingsUpdatedAt || 0);
+
+    return {
+      updatedAt: Math.max(local.updatedAt || 0, remote.updatedAt || 0),
+      settingsUpdatedAt: Math.max(local.settingsUpdatedAt || 0, remote.settingsUpdatedAt || 0),
+      deletedIds,
+      settings: useRemoteSettings ? remote.settings : local.settings,
+      accounts: mergeArrayById(local.accounts, remote.accounts, deletedIds),
+      transactions: mergeArrayById(local.transactions, remote.transactions, deletedIds),
+      goals: mergeArrayById(local.goals, remote.goals, deletedIds),
+      recurring: mergeArrayById(local.recurring, remote.recurring, deletedIds),
+      debts: mergeArrayById(local.debts, remote.debts, deletedIds),
+      habits: mergeArrayById(local.habits, remote.habits, deletedIds, mergeHabit),
+      dailyCheckins,
+      workouts: mergeArrayById(local.workouts, remote.workouts, deletedIds),
+      workoutTemplates: mergeArrayById(local.workoutTemplates, remote.workoutTemplates, deletedIds),
+      bodyMetrics: mergeArrayById(local.bodyMetrics, remote.bodyMetrics, deletedIds),
+      sleepLogs: mergeArrayById(local.sleepLogs, remote.sleepLogs, deletedIds)
+    };
+  }
+
+  function markDeleted(id) {
+    if (!state.deletedIds) state.deletedIds = {};
+    state.deletedIds[id] = Date.now();
   }
 
   let state = loadLocalState();
   let currentPage = "dashboard";
   let financeTab = "overview";
+  let habitDate = todayISO();
   let habitChartDays = 14;
   let selectedExercise = "";
   let sleepMonth = todayISO().slice(0, 7);
+  let analyticsMonth = todayISO().slice(0, 7);
+
+  // History filters
+  let historyFilter = { month: "all", type: "all", accountId: "all", query: "" };
 
   // Firebase runtime handles
   let fbDb = null;
@@ -522,13 +747,14 @@
   let isApplyingRemote = false;
   let syncStatus = "local"; // local | connecting | online | error
   let syncErrorMsg = "";
+  let lastCloudPayload = "";
 
   function loadLocalState() {
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
       if (raw) {
         const parsed = JSON.parse(raw);
-        if (parsed && parsed.settings && Array.isArray(parsed.accounts)) return parsed;
+        if (parsed && parsed.settings && Array.isArray(parsed.accounts)) return normalizeState(parsed);
       }
     } catch (e) { console.warn("Local load error:", e); }
     return createDefaultState();
@@ -544,7 +770,7 @@
   }
 
   // =========================================================================
-  // 4. FIREBASE CLOUD SYNC
+  // 5. FIREBASE CLOUD SYNC (WITH SMART MERGE)
   // =========================================================================
   function isFirebaseConfigured() {
     return FIREBASE_CONFIG.apiKey && !FIREBASE_CONFIG.apiKey.startsWith("YOUR_") && FIREBASE_CONFIG.projectId && !FIREBASE_CONFIG.projectId.startsWith("YOUR_");
@@ -607,30 +833,51 @@
       const safeId = syncCode.toLowerCase().replace(/[^a-z0-9_-]/g, "_").slice(0, 64);
       fbDocRef = firebaseSdk.doc(fbDb, "lifeos_profiles", safeId);
 
-      // Initial check
       const snap = await firebaseSdk.getDoc(fbDocRef);
       if (!snap.exists()) {
-        await firebaseSdk.setDoc(fbDocRef, { payload: JSON.stringify(state), updatedAt: state.updatedAt || Date.now() });
+        lastCloudPayload = JSON.stringify(state);
+        await firebaseSdk.setDoc(fbDocRef, { payload: lastCloudPayload, updatedAt: state.updatedAt || Date.now() });
       } else {
         const remote = snap.data();
-        if (remote && remote.payload && (remote.updatedAt || 0) > (state.updatedAt || 0)) {
+        if (remote && remote.payload) {
+          const remoteState = JSON.parse(remote.payload);
+          const merged = mergeStates(state, remoteState);
+          const mergedStr = JSON.stringify(merged);
           isApplyingRemote = true;
-          state = JSON.parse(remote.payload);
-          localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+          state = merged;
+          localStorage.setItem(STORAGE_KEY, mergedStr);
           isApplyingRemote = false;
           render();
+          if (mergedStr !== remote.payload) {
+            lastCloudPayload = mergedStr;
+            await firebaseSdk.setDoc(fbDocRef, { payload: mergedStr, updatedAt: Date.now() });
+          } else {
+            lastCloudPayload = remote.payload;
+          }
         }
       }
 
-      fbUnsub = firebaseSdk.onSnapshot(fbDocRef, (docSnap) => {
+      fbUnsub = firebaseSdk.onSnapshot(fbDocRef, async (docSnap) => {
         if (!docSnap.exists()) return;
         const remote = docSnap.data();
-        if (remote && remote.payload && (remote.updatedAt || 0) > (state.updatedAt || 0)) {
+        if (!remote || !remote.payload || remote.payload === lastCloudPayload) return;
+        try {
+          const remoteState = JSON.parse(remote.payload);
+          const merged = mergeStates(state, remoteState);
+          const mergedStr = JSON.stringify(merged);
           isApplyingRemote = true;
-          state = JSON.parse(remote.payload);
-          localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+          state = merged;
+          localStorage.setItem(STORAGE_KEY, mergedStr);
           isApplyingRemote = false;
           render();
+          if (mergedStr !== remote.payload) {
+            lastCloudPayload = mergedStr;
+            await firebaseSdk.setDoc(fbDocRef, { payload: mergedStr, updatedAt: Date.now() });
+          } else {
+            lastCloudPayload = remote.payload;
+          }
+        } catch (err) {
+          console.error("Snapshot merge error:", err);
         }
       }, (err) => {
         syncStatus = "error";
@@ -652,17 +899,16 @@
   async function pushToCloud() {
     if (!fbDocRef || !firebaseSdk) return;
     try {
-      await firebaseSdk.setDoc(fbDocRef, {
-        payload: JSON.stringify(state),
-        updatedAt: state.updatedAt
-      });
+      const payload = JSON.stringify(state);
+      lastCloudPayload = payload;
+      await firebaseSdk.setDoc(fbDocRef, { payload, updatedAt: state.updatedAt });
     } catch (err) {
       console.error("Cloud push error:", err);
     }
   }
 
   // =========================================================================
-  // 5. УТИЛИТЫ (ВАЛЮТЫ, ВКЛАДЫ, ПРИВЫЧКИ, СОН)
+  // 6. УТИЛИТЫ (ВАЛЮТЫ, УВЕДОМЛЕНИЯ, ПРИВЫЧКИ, СОН)
   // =========================================================================
   function convertAmount(amount, fromCur, toCur) {
     const rates = state.settings.ratesToRUB;
@@ -675,31 +921,97 @@
     return `${Number(val || 0).toLocaleString("ru-RU", { maximumFractionDigits: 2 })} ${sym}`;
   }
 
-  function getExpiringDeposits(daysThreshold = 7) {
+  function daysUntilDayOfMonth(dayOfMonth) {
     const now = new Date();
     now.setHours(0, 0, 0, 0);
-    return state.accounts
-      .filter(a => a.type === "deposit" && a.endDate)
-      .map(a => {
-        const end = new Date(a.endDate + "T00:00:00");
-        const diffDays = Math.ceil((end - now) / 86400000);
-        return { ...a, diffDays };
-      })
-      .filter(a => a.diffDays <= daysThreshold);
+    const y = now.getFullYear(), m = now.getMonth();
+    const lastDayThisMonth = new Date(y, m + 1, 0).getDate();
+    let target = new Date(y, m, Math.min(dayOfMonth, lastDayThisMonth));
+    if (target < now) {
+      const lastDayNextMonth = new Date(y, m + 2, 0).getDate();
+      target = new Date(y, m + 1, Math.min(dayOfMonth, lastDayNextMonth));
+    }
+    return Math.round((target - now) / 86400000);
   }
 
-  function checkDepositNotifications() {
+  function getUpcomingAlerts() {
+    const alerts = [];
+    const now = new Date();
+    now.setHours(0, 0, 0, 0);
+
+    // 1. Вклады (<= 7 дней)
+    state.accounts.filter(a => a.type === "deposit" && a.endDate).forEach(a => {
+      const end = new Date(a.endDate + "T00:00:00");
+      const diff = Math.ceil((end - now) / 86400000);
+      if (diff <= 7) {
+        alerts.push({
+          kind: "deposit",
+          urgent: diff <= 1,
+          title: `⏰ Вклад «${a.name}»`,
+          text: diff < 0 ? `срок истёк (${a.endDate})` : diff === 0 ? "заканчивается сегодня!" : `осталось ${diff} дн. (до ${a.endDate})`,
+          amount: fmtMoney(a.balance, a.currency)
+        });
+      }
+    });
+
+    // 2. Регулярные платежи (сегодня или завтра — за 1 день!)
+    (state.recurring || []).forEach(r => {
+      if (!r.dayOfMonth) return;
+      const diff = daysUntilDayOfMonth(Number(r.dayOfMonth));
+      if (diff <= 1) {
+        alerts.push({
+          kind: "recurring",
+          id: r.id,
+          urgent: diff === 0,
+          title: `🔁 Обязательный платёж «${r.name}»`,
+          text: diff === 0 ? "сегодня день списания!" : "завтра день списания",
+          amount: `${r.type === "income" ? "+" : "−"}${fmtMoney(r.amount, r.currency)}`
+        });
+      }
+    });
+
+    // 3. Долги (ежемесячный день платежа за 1 день, либо срок разового долга <= 1 день)
+    (state.debts || []).forEach(d => {
+      const rem = Math.max(0, (Number(d.totalAmount) || 0) - (Number(d.paidAmount) || 0));
+      if (rem <= 0) return;
+      if (d.type === "installment" && d.paymentDay) {
+        const diff = daysUntilDayOfMonth(Number(d.paymentDay));
+        if (diff <= 1) {
+          alerts.push({
+            kind: "debt",
+            id: d.id,
+            urgent: diff === 0,
+            title: `🧾 Платёж по долгу «${d.creditor}»`,
+            text: diff === 0 ? "сегодня день платежа!" : "завтра день платежа",
+            amount: fmtMoney(d.monthlyPayment || rem, d.currency)
+          });
+        }
+      } else if (d.dueDate) {
+        const end = new Date(d.dueDate + "T00:00:00");
+        const diff = Math.ceil((end - now) / 86400000);
+        if (diff <= 1) {
+          alerts.push({
+            kind: "debt",
+            id: d.id,
+            urgent: diff <= 0,
+            title: `🧾 Возврат долга «${d.creditor}»`,
+            text: diff < 0 ? `просрочен (срок был ${d.dueDate})` : diff === 0 ? "срок возврата сегодня!" : "срок возврата завтра",
+            amount: fmtMoney(rem, d.currency)
+          });
+        }
+      }
+    });
+
+    return alerts;
+  }
+
+  function checkBrowserNotifications() {
     if (!("Notification" in window) || Notification.permission !== "granted") return;
-    const expiring = getExpiringDeposits(7);
-    const key = "lifeos_notified_" + todayISO();
-    if (expiring.length && !localStorage.getItem(key)) {
-      expiring.forEach(dep => {
-        const msg = dep.diffDays < 0
-          ? `Срок вклада «${dep.name}» истёк (${dep.endDate})`
-          : dep.diffDays === 0
-            ? `Сегодня заканчивается вклад «${dep.name}»!`
-            : `Вклад «${dep.name}» заканчивается через ${dep.diffDays} дн. (${dep.endDate})`;
-        new Notification("LifeOS — Вклады", { body: msg });
+    const alerts = getUpcomingAlerts();
+    const key = "lifeos_notified_v3_" + todayISO();
+    if (alerts.length && !localStorage.getItem(key)) {
+      alerts.slice(0, 4).forEach(al => {
+        new Notification("LifeOS — Напоминание", { body: `${al.title}: ${al.text} (${al.amount})` });
       });
       localStorage.setItem(key, "1");
     }
@@ -732,22 +1044,18 @@
       const iso = offsetISO(-i);
       const scheduled = isHabitScheduled(habit, iso);
       const done = isHabitDone(habit, iso);
-      if (done) {
-        streak++;
-      } else if (scheduled) {
-        if (i === 0) continue; // today still in progress
+      if (done) streak++;
+      else if (scheduled) {
+        if (i === 0) continue;
         break;
       }
     }
     return streak;
   }
 
-  // Sleep helpers: 12:01 = 0 min, 00:00 = 719 min, 12:00 = 1439 min
   function timeToSleepAxisMin(hhmm) {
     const [h, m] = (hhmm || "00:00").split(":").map(Number);
-    const total = h * 60 + m;
-    // Shift so 12:01 (721) -> 0
-    return (total - 721 + 1440) % 1440;
+    return ((h * 60 + m) - 721 + 1440) % 1440;
   }
 
   function calcSleepDurationMin(bedtime, waketime) {
@@ -764,8 +1072,15 @@
     return `${h}ч ${String(m).padStart(2, "0")}м`;
   }
 
+  function getTotalsInBase() {
+    const base = state.settings.baseCurrency;
+    const assets = state.accounts.reduce((s, a) => s + convertAmount(a.balance, a.currency, base), 0);
+    const debts = (state.debts || []).reduce((s, d) => s + convertAmount(Math.max(0, (Number(d.totalAmount) || 0) - (Number(d.paidAmount) || 0)), d.currency, base), 0);
+    return { base, assets, debts, netWorth: assets - debts };
+  }
+
   // =========================================================================
-  // 6. РЕНДЕР СТРАНИЦ
+  // 7. РЕНДЕР СТРАНИЦ
   // =========================================================================
   function render() {
     const main = document.getElementById("app-main");
@@ -778,8 +1093,7 @@
 
   // --- DASHBOARD ---
   function renderDashboard() {
-    const base = state.settings.baseCurrency;
-    const totalBalance = state.accounts.reduce((s, a) => s + convertAmount(a.balance, a.currency, base), 0);
+    const { base, assets, debts, netWorth } = getTotalsInBase();
     const curMonth = todayISO().slice(0, 7);
     const monthTx = state.transactions.filter(tx => tx.date.startsWith(curMonth));
     const mIncome = monthTx.filter(tx => tx.type === "income").reduce((s, tx) => s + convertAmount(tx.amount, tx.currency, base), 0);
@@ -788,24 +1102,25 @@
     const t = todayISO();
     const todayHabits = state.habits.filter(h => isHabitScheduled(h, t));
     const doneToday = todayHabits.filter(h => isHabitDone(h, t)).length;
-    const expiring = getExpiringDeposits(7);
+    const alerts = getUpcomingAlerts();
     const lastSleep = [...state.sleepLogs].sort((a, b) => b.date.localeCompare(a.date))[0];
     const lastWorkout = [...state.workouts].sort((a, b) => b.date.localeCompare(a.date))[0];
 
     let banners = "";
-    if (expiring.length) {
+    if (alerts.length) {
       const notifBtn = ("Notification" in window && Notification.permission !== "granted")
-        ? `<button class="btn btn-sm btn-primary" onclick="requestNotifPermission()">🔔 Включить уведомления</button>` : "";
-      banners = expiring.map(d => `
-        <div class="alert-banner">
-          <div>
-            <strong>⏰ Вклад «${esc(d.name)}»</strong> —
-            ${d.diffDays < 0 ? `срок истёк (${d.endDate})` : d.diffDays === 0 ? "заканчивается сегодня!" : `осталось ${d.diffDays} дн. (до ${d.endDate})`}
-            • ${fmtMoney(d.balance, d.currency)}
+        ? `<button class="btn btn-sm btn-primary" onclick="requestNotifPermission()">🔔 Включить пуш-уведомления</button>` : "";
+      banners = alerts.map((al, i) => {
+        let actionBtn = "";
+        if (al.kind === "recurring") actionBtn = `<button class="btn btn-xs btn-primary" onclick="runRecurring('${al.id}')">Провести</button>`;
+        else if (al.kind === "debt") actionBtn = `<button class="btn btn-xs btn-green" onclick="openPayDebtModal('${al.id}')">Внести платёж</button>`;
+        return `
+          <div class="alert-banner ${al.urgent ? "urgent" : ""}">
+            <div><strong>${esc(al.title)}</strong> — ${esc(al.text)} • <b>${al.amount}</b></div>
+            <div style="display:flex;gap:8px;align-items:center;">${actionBtn}${i === 0 ? notifBtn : ""}</div>
           </div>
-          ${notifBtn}
-        </div>
-      `).join("");
+        `;
+      }).join("");
     }
 
     return `
@@ -825,9 +1140,12 @@
 
       <div class="grid-4" style="margin-bottom:16px;">
         <div class="card">
-          <div class="kpi-label">Общий капитал</div>
-          <div class="kpi-value">${fmtMoney(totalBalance, base)}</div>
-          <div class="kpi-sub">Счетов и вкладов: ${state.accounts.length}</div>
+          <div class="kpi-label">Чистый капитал</div>
+          <div class="kpi-value ${netWorth < 0 ? "text-red" : ""}">${fmtMoney(netWorth, base)}</div>
+          <div class="kpi-sub">
+            Активы: ${fmtMoney(assets, base)}
+            ${debts > 0 ? `<br/><span class="text-red">Долги: −${fmtMoney(debts, base)}</span>` : ""}
+          </div>
         </div>
         <div class="card">
           <div class="kpi-label">Доходы / Расходы (месяц)</div>
@@ -844,7 +1162,9 @@
         <div class="card">
           <div class="kpi-label">Последний сон</div>
           <div class="kpi-value">${lastSleep ? fmtDuration(calcSleepDurationMin(lastSleep.bedtime, lastSleep.waketime)) : "—"}</div>
-          <div class="kpi-sub">${lastSleep ? `${lastSleep.bedtime} → ${lastSleep.waketime} (${lastSleep.date})` : "Нет записей"}</div>
+          <div class="kpi-sub">
+            ${lastSleep ? `${lastSleep.bedtime} → ${lastSleep.waketime}${lastSleep.quality ? ` • ⭐ ${lastSleep.quality}/5` : ""}` : "Нет записей"}
+          </div>
         </div>
       </div>
 
@@ -852,7 +1172,7 @@
         <div class="card">
           <div class="card-header">
             <h2 class="card-title">⚡ Привычки на сегодня</h2>
-            <button class="btn btn-xs" onclick="goPage('habits')">Все привычки</button>
+            <button class="btn btn-xs" onclick="goPage('habits')">Все / Вчера</button>
           </div>
           ${todayHabits.length ? todayHabits.map(h => renderHabitRow(h, t)).join("") : `<div class="empty-state">На сегодня привычек не запланировано</div>`}
         </div>
@@ -885,9 +1205,31 @@
   }
 
   // --- FINANCE ---
+  function renderTxItem(tx) {
+    const acc = state.accounts.find(a => a.id === tx.accountId);
+    const sign = tx.type === "income" ? "+" : tx.type === "expense" ? "−" : "⇄";
+    const cls = tx.type === "income" ? "text-green" : tx.type === "expense" ? "text-red" : "";
+    const convNote = acc && tx.currency !== acc.currency ? ` → ${fmtMoney(tx.accountAmount, acc.currency)}` : "";
+    return `
+      <div class="list-item">
+        <div style="min-width:0;">
+          <div style="font-weight:600;">${esc(tx.category || (tx.type === "transfer" ? "Перевод" : "Операция"))}</div>
+          <div class="text-muted" style="font-size:12px;">${tx.date} • ${acc ? esc(acc.name) : "Счёт удалён"}${tx.note ? ` • ${esc(tx.note)}` : ""}</div>
+        </div>
+        <div style="display:flex;align-items:center;gap:6px;flex-shrink:0;">
+          <div style="text-align:right;">
+            <div class="${cls}" style="font-weight:700;">${sign}${fmtMoney(tx.amount, tx.currency)}</div>
+            ${convNote ? `<div class="text-muted" style="font-size:11px;">${convNote}</div>` : ""}
+          </div>
+          <button class="btn btn-xs" onclick="openTxModal('${tx.id}')" title="Редактировать">✎</button>
+          <button class="btn btn-xs btn-danger" onclick="deleteTx('${tx.id}')" title="Удалить">✕</button>
+        </div>
+      </div>
+    `;
+  }
+
   function renderFinance() {
-    const base = state.settings.baseCurrency;
-    const total = state.accounts.reduce((s, a) => s + convertAmount(a.balance, a.currency, base), 0);
+    const { base, assets, debts, netWorth } = getTotalsInBase();
 
     let tabBody = "";
     if (financeTab === "overview") {
@@ -907,7 +1249,7 @@
                     <div style="font-weight:600;">${isDep ? "🏦" : "💳"} ${esc(a.name)}</div>
                     <div class="text-muted" style="font-size:12px;">${isDep ? "Вклад" : "Счёт"}${depInfo}</div>
                   </div>
-                  <div style="text-align:right;display:flex;align-items:center;gap:8px;">
+                  <div style="text-align:right;display:flex;align-items:center;gap:6px;">
                     <div>
                       <div style="font-weight:700;">${fmtMoney(a.balance, a.currency)}</div>
                       ${a.currency !== base ? `<div class="text-muted" style="font-size:11.5px;">≈ ${fmtMoney(convertAmount(a.balance, a.currency, base), base)}</div>` : ""}
@@ -923,33 +1265,17 @@
           <div class="card">
             <div class="card-header">
               <h2 class="card-title">Последние операции</h2>
-              <button class="btn btn-sm btn-primary" onclick="openTxModal()">+ Операция</button>
+              <div style="display:flex;gap:6px;">
+                <button class="btn btn-sm" onclick="setFinanceTab('history')">Вся история (${state.transactions.length})</button>
+                <button class="btn btn-sm btn-primary" onclick="openTxModal()">+ Операция</button>
+              </div>
             </div>
-            ${state.transactions.length ? [...state.transactions].sort((a,b) => b.date.localeCompare(a.date)).slice(0, 12).map(tx => {
-              const acc = state.accounts.find(a => a.id === tx.accountId);
-              const sign = tx.type === "income" ? "+" : tx.type === "expense" ? "−" : "⇄";
-              const cls = tx.type === "income" ? "text-green" : tx.type === "expense" ? "text-red" : "";
-              const convNote = acc && tx.currency !== acc.currency
-                ? ` → ${fmtMoney(tx.accountAmount, acc.currency)}` : "";
-              return `
-                <div class="list-item">
-                  <div>
-                    <div style="font-weight:600;">${esc(tx.category || (tx.type === "transfer" ? "Перевод" : "Операция"))}</div>
-                    <div class="text-muted" style="font-size:12px;">${tx.date} • ${acc ? esc(acc.name) : "Счёт удалён"}${tx.note ? ` • ${esc(tx.note)}` : ""}</div>
-                  </div>
-                  <div style="display:flex;align-items:center;gap:8px;">
-                    <div style="text-align:right;">
-                      <div class="${cls}" style="font-weight:700;">${sign}${fmtMoney(tx.amount, tx.currency)}</div>
-                      ${convNote ? `<div class="text-muted" style="font-size:11px;">${convNote}</div>` : ""}
-                    </div>
-                    <button class="btn btn-xs btn-danger" onclick="deleteTx('${tx.id}')">✕</button>
-                  </div>
-                </div>
-              `;
-            }).join("") : `<div class="empty-state">Операций пока нет</div>`}
+            ${state.transactions.length ? [...state.transactions].sort((a,b) => b.date.localeCompare(a.date)).slice(0, 10).map(renderTxItem).join("") : `<div class="empty-state">Операций пока нет</div>`}
           </div>
         </div>
       `;
+    } else if (financeTab === "history") {
+      tabBody = renderFinanceHistory();
     } else if (financeTab === "analytics") {
       tabBody = renderFinanceAnalytics();
     } else if (financeTab === "goals") {
@@ -963,7 +1289,7 @@
             const pct = Math.min(100, Math.round((g.saved / Math.max(1, g.target)) * 100));
             return `
               <div class="list-item" style="flex-direction:column;align-items:stretch;">
-                <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
                   <div>
                     <strong>${esc(g.name)}</strong>
                     ${g.deadline ? `<span class="text-muted" style="font-size:12px;"> • до ${g.deadline}</span>` : ""}
@@ -992,11 +1318,12 @@
           </div>
           ${state.recurring.length ? state.recurring.map(r => {
             const acc = state.accounts.find(a => a.id === r.accountId);
+            const daysLeft = daysUntilDayOfMonth(Number(r.dayOfMonth));
             return `
               <div class="list-item">
                 <div>
                   <strong>${esc(r.name)}</strong>
-                  <div class="text-muted" style="font-size:12px;">${r.dayOfMonth}-го числа каждого месяца • ${esc(r.category)} • ${acc ? esc(acc.name) : "—"}</div>
+                  <div class="text-muted" style="font-size:12px;">${r.dayOfMonth}-го числа (через ${daysLeft} дн.) • ${esc(r.category)} • ${acc ? esc(acc.name) : "—"}</div>
                 </div>
                 <div style="display:flex;align-items:center;gap:8px;">
                   <span class="${r.type === "income" ? "text-green" : "text-red"}" style="font-weight:700;">
@@ -1010,13 +1337,81 @@
           }).join("") : `<div class="empty-state">Регулярных платежей нет</div>`}
         </div>
       `;
+    } else if (financeTab === "debts") {
+      const debtList = state.debts || [];
+      const totalRemBase = debtList.reduce((s, d) => s + convertAmount(Math.max(0, (Number(d.totalAmount) || 0) - (Number(d.paidAmount) || 0)), d.currency, base), 0);
+      const totalMonthlyBase = debtList
+        .filter(d => d.type === "installment" && ((Number(d.totalAmount) || 0) - (Number(d.paidAmount) || 0)) > 0)
+        .reduce((s, d) => s + convertAmount(Number(d.monthlyPayment) || 0, d.currency, base), 0);
+
+      tabBody = `
+        <div class="grid-2" style="margin-bottom:16px;">
+          <div class="card">
+            <div class="kpi-label">Общий остаток долгов</div>
+            <div class="kpi-value ${totalRemBase > 0 ? "text-red" : "text-green"}">${fmtMoney(totalRemBase, base)}</div>
+            <div class="kpi-sub">Активных обязательств: ${debtList.filter(d => (Number(d.totalAmount) - Number(d.paidAmount || 0)) > 0).length}</div>
+          </div>
+          <div class="card">
+            <div class="kpi-label">Ежемесячная нагрузка</div>
+            <div class="kpi-value">${fmtMoney(totalMonthlyBase, base)}</div>
+            <div class="kpi-sub">Сумма всех ежемесячных платежей</div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <h2 class="card-title">🧾 Долги, кредиты и рассрочки</h2>
+            <button class="btn btn-sm btn-primary" onclick="openDebtModal()">+ Добавить долг</button>
+          </div>
+          ${debtList.length ? debtList.map(d => {
+            const totalAmt = Number(d.totalAmount) || 0;
+            const paidAmt = Number(d.paidAmount) || 0;
+            const remAmt = Math.max(0, totalAmt - paidAmt);
+            const pct = totalAmt > 0 ? Math.min(100, Math.round((paidAmt / totalAmt) * 100)) : 0;
+            const isClosed = remAmt <= 0;
+            const isInst = d.type === "installment";
+            return `
+              <div class="list-item" style="flex-direction:column;align-items:stretch;${isClosed ? "opacity:0.6;" : ""}">
+                <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap;">
+                  <div>
+                    <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                      <strong>${esc(d.creditor)}</strong>
+                      <span class="badge ${isClosed ? "badge-green" : isInst ? "badge-amber" : "badge-red"}">
+                        ${isClosed ? "Погашен" : isInst ? `Ежемесячно: ${fmtMoney(d.monthlyPayment, d.currency)}` : "Разовая сумма"}
+                      </span>
+                    </div>
+                    <div class="text-muted" style="font-size:12px;margin-top:3px;">
+                      ${isInst && d.paymentDay ? `Платёж ${d.paymentDay}-го числа` : ""}${d.dueDate ? `${isInst && d.paymentDay ? " • " : ""}Срок до ${d.dueDate}` : ""}${d.note ? ` • ${esc(d.note)}` : ""}
+                    </div>
+                  </div>
+                  <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                    ${!isClosed ? `<button class="btn btn-xs btn-green" onclick="openPayDebtModal('${d.id}')">Внести платёж</button>` : ""}
+                    <button class="btn btn-xs" onclick="openDebtModal('${d.id}')">✎</button>
+                    <button class="btn btn-xs btn-danger" onclick="deleteDebt('${d.id}')">✕</button>
+                  </div>
+                </div>
+                <div class="progress-bar" style="margin:8px 0 5px;">
+                  <div class="progress-fill" style="width:${pct}%;background:${isClosed ? "var(--green)" : "var(--amber)"};"></div>
+                </div>
+                <div style="display:flex;justify-content:space-between;font-size:12px;color:var(--text-muted);flex-wrap:wrap;gap:6px;">
+                  <span>Выплачено: <b>${fmtMoney(paidAmt, d.currency)}</b> из ${fmtMoney(totalAmt, d.currency)} (${pct}%)</span>
+                  <span>Осталось: <b class="${isClosed ? "text-green" : "text-red"}">${fmtMoney(remAmt, d.currency)}</b></span>
+                </div>
+              </div>
+            `;
+          }).join("") : `<div class="empty-state">Долгов нет — отличный результат!</div>`}
+        </div>
+      `;
     }
 
     return `
       <div class="page-header">
         <div>
           <h1 class="page-title">Финансы</h1>
-          <div class="page-sub">Общий баланс: <b>${fmtMoney(total, base)}</b></div>
+          <div class="page-sub">
+            Чистый капитал: <b class="${netWorth < 0 ? "text-red" : ""}">${fmtMoney(netWorth, base)}</b>
+            <span class="text-muted"> (Активы: ${fmtMoney(assets, base)}${debts > 0 ? ` • Долги: −${fmtMoney(debts, base)}` : ""})</span>
+          </div>
         </div>
         <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
           <select style="width:auto;" onchange="changeBaseCurrency(this.value)">
@@ -1028,16 +1423,100 @@
 
       <div class="tabs">
         <button class="tab-btn ${financeTab === "overview" ? "active" : ""}" onclick="setFinanceTab('overview')">Счета и операции</button>
-        <button class="tab-btn ${financeTab === "analytics" ? "active" : ""}" onclick="setFinanceTab('analytics')">Аналитика по месяцам</button>
+        <button class="tab-btn ${financeTab === "history" ? "active" : ""}" onclick="setFinanceTab('history')">Полная история (${state.transactions.length})</button>
+        <button class="tab-btn ${financeTab === "analytics" ? "active" : ""}" onclick="setFinanceTab('analytics')">Аналитика</button>
         <button class="tab-btn ${financeTab === "goals" ? "active" : ""}" onclick="setFinanceTab('goals')">Цели (${state.goals.length})</button>
         <button class="tab-btn ${financeTab === "recurring" ? "active" : ""}" onclick="setFinanceTab('recurring')">Регулярные (${state.recurring.length})</button>
+        <button class="tab-btn ${financeTab === "debts" ? "active" : ""}" onclick="setFinanceTab('debts')">Долги (${(state.debts || []).length})</button>
       </div>
       ${tabBody}
     `;
   }
 
+  function renderFinanceHistory() {
+    const base = state.settings.baseCurrency;
+    const monthsSet = [...new Set(state.transactions.map(t => t.date.slice(0, 7)))].sort().reverse();
+    const q = historyFilter.query.trim().toLowerCase();
+
+    const filtered = [...state.transactions]
+      .filter(tx => {
+        if (historyFilter.month !== "all" && !tx.date.startsWith(historyFilter.month)) return false;
+        if (historyFilter.type !== "all" && tx.type !== historyFilter.type) return false;
+        if (historyFilter.accountId !== "all" && tx.accountId !== historyFilter.accountId) return false;
+        if (q && !(tx.category || "").toLowerCase().includes(q) && !(tx.note || "").toLowerCase().includes(q)) return false;
+        return true;
+      })
+      .sort((a, b) => b.date.localeCompare(a.date) || (b.updatedAt || 0) - (a.updatedAt || 0));
+
+    const sumInc = filtered.filter(t => t.type === "income").reduce((s, t) => s + convertAmount(t.amount, t.currency, base), 0);
+    const sumExp = filtered.filter(t => t.type === "expense").reduce((s, t) => s + convertAmount(t.amount, t.currency, base), 0);
+
+    return `
+      <div class="card">
+        <div class="card-header">
+          <h2 class="card-title">📜 Полная история операций (${filtered.length})</h2>
+          <button class="btn btn-sm btn-primary" onclick="openTxModal()">+ Операция</button>
+        </div>
+
+        <div class="form-row-4" style="margin-bottom:14px;">
+          <select onchange="setHistoryFilter('month', this.value)">
+            <option value="all" ${historyFilter.month === "all" ? "selected" : ""}>Все месяцы</option>
+            ${monthsSet.map(m => `<option value="${m}" ${historyFilter.month === m ? "selected" : ""}>${m}</option>`).join("")}
+          </select>
+          <select onchange="setHistoryFilter('type', this.value)">
+            <option value="all" ${historyFilter.type === "all" ? "selected" : ""}>Все типы</option>
+            <option value="expense" ${historyFilter.type === "expense" ? "selected" : ""}>Только расходы</option>
+            <option value="income" ${historyFilter.type === "income" ? "selected" : ""}>Только доходы</option>
+            <option value="transfer" ${historyFilter.type === "transfer" ? "selected" : ""}>Переводы</option>
+          </select>
+          <select onchange="setHistoryFilter('accountId', this.value)">
+            <option value="all" ${historyFilter.accountId === "all" ? "selected" : ""}>Все счета</option>
+            ${state.accounts.map(a => `<option value="${a.id}" ${historyFilter.accountId === a.id ? "selected" : ""}>${esc(a.name)}</option>`).join("")}
+          </select>
+          <input value="${esc(historyFilter.query)}" placeholder="Поиск по категории / заметке..." oninput="setHistoryFilter('query', this.value)" />
+        </div>
+
+        <div style="display:flex;gap:14px;flex-wrap:wrap;padding:10px 12px;border-radius:10px;background:var(--bg);border:1px solid var(--border);margin-bottom:14px;font-size:13px;">
+          <span>Найдено: <b>${filtered.length}</b></span>
+          <span class="text-green">Доходы: <b>+${fmtMoney(sumInc, base)}</b></span>
+          <span class="text-red">Расходы: <b>−${fmtMoney(sumExp, base)}</b></span>
+          <span>Сальдо: <b>${fmtMoney(sumInc - sumExp, base)}</b></span>
+        </div>
+
+        ${filtered.length ? filtered.map(renderTxItem).join("") : `<div class="empty-state">По выбранным фильтрам операций нет</div>`}
+      </div>
+    `;
+  }
+
   function renderFinanceAnalytics() {
     const base = state.settings.baseCurrency;
+
+    // 1. Структура расходов за выбранный месяц
+    const catMap = {};
+    let totalMonthExp = 0;
+    state.transactions
+      .filter(tx => tx.type === "expense" && tx.date.startsWith(analyticsMonth))
+      .forEach(tx => {
+        const cat = (tx.category || "Без категории").trim();
+        const v = convertAmount(tx.amount, tx.currency, base);
+        catMap[cat] = (catMap[cat] || 0) + v;
+        totalMonthExp += v;
+      });
+    const catEntries = Object.entries(catMap).sort((a, b) => b[1] - a[1]);
+
+    // SVG Donut chart
+    const R = 70, C = 2 * Math.PI * R;
+    let offsetAcc = 0;
+    const donutSegs = catEntries.map(([cat, val], i) => {
+      const frac = totalMonthExp > 0 ? val / totalMonthExp : 0;
+      const len = frac * C;
+      const color = CAT_COLORS[i % CAT_COLORS.length];
+      const seg = `<circle cx="95" cy="95" r="${R}" fill="none" stroke="${color}" stroke-width="24" stroke-dasharray="${len} ${C - len}" stroke-dashoffset="${-offsetAcc}" transform="rotate(-90 95 95)"><title>${esc(cat)}: ${fmtMoney(val, base)} (${Math.round(frac * 100)}%)</title></circle>`;
+      offsetAcc += len;
+      return seg;
+    }).join("");
+
+    // 2. 6-month bar chart
     const months = [];
     const now = new Date();
     for (let i = 5; i >= 0; i--) {
@@ -1054,7 +1533,7 @@
     }
 
     const maxVal = Math.max(100, ...months.flatMap(m => [m.inc, m.exp, m.sav]));
-    const W = 720, H = 260, padL = 56, padR = 16, padT = 20, padB = 38;
+    const W = 720, H = 250, padL = 56, padR = 16, padT = 20, padB = 36;
     const chartW = W - padL - padR, chartH = H - padT - padB;
     const groupW = chartW / months.length;
     const barW = Math.min(22, groupW / 4.2);
@@ -1065,15 +1544,9 @@
       const hExp = (m.exp / maxVal) * chartH;
       const hSav = (m.sav / maxVal) * chartH;
       return `
-        <rect x="${cx - barW * 1.6}" y="${padT + chartH - hInc}" width="${barW}" height="${hInc}" rx="4" fill="var(--green)">
-          <title>${m.label} Доходы: ${fmtMoney(m.inc, base)}</title>
-        </rect>
-        <rect x="${cx - barW * 0.5}" y="${padT + chartH - hExp}" width="${barW}" height="${hExp}" rx="4" fill="var(--red)">
-          <title>${m.label} Расходы: ${fmtMoney(m.exp, base)}</title>
-        </rect>
-        <rect x="${cx + barW * 0.6}" y="${padT + chartH - hSav}" width="${barW}" height="${hSav}" rx="4" fill="var(--accent)">
-          <title>${m.label} Накопления: ${fmtMoney(m.sav, base)}</title>
-        </rect>
+        <rect x="${cx - barW * 1.6}" y="${padT + chartH - hInc}" width="${barW}" height="${hInc}" rx="4" fill="var(--green)"><title>${m.label} Доходы: ${fmtMoney(m.inc, base)}</title></rect>
+        <rect x="${cx - barW * 0.5}" y="${padT + chartH - hExp}" width="${barW}" height="${hExp}" rx="4" fill="var(--red)"><title>${m.label} Расходы: ${fmtMoney(m.exp, base)}</title></rect>
+        <rect x="${cx + barW * 0.6}" y="${padT + chartH - hSav}" width="${barW}" height="${hSav}" rx="4" fill="var(--accent)"><title>${m.label} Накопления: ${fmtMoney(m.sav, base)}</title></rect>
         <text x="${cx}" y="${H - 12}" text-anchor="middle" fill="var(--text-muted)" font-size="11">${m.label}</text>
       `;
     }).join("");
@@ -1088,39 +1561,77 @@
     }).join("");
 
     return `
-      <div class="card">
-        <div class="card-header">
-          <h2 class="card-title">Доходы / Расходы / Накопления за 6 месяцев (${base})</h2>
-          <div style="display:flex;gap:12px;font-size:12px;">
-            <span style="color:var(--green);">■ Доходы</span>
-            <span style="color:var(--red);">■ Расходы</span>
-            <span style="color:var(--accent);">■ Накопления</span>
+      <div class="stack">
+        <div class="card">
+          <div class="card-header">
+            <h2 class="card-title">🍩 Структура расходов за месяц</h2>
+            <input type="month" value="${analyticsMonth}" style="width:auto;" onchange="setAnalyticsMonth(this.value)" />
           </div>
+          ${catEntries.length ? `
+            <div class="donut-layout">
+              <div style="display:flex;justify-content:center;">
+                <svg width="190" height="190" viewBox="0 0 190 190">
+                  <circle cx="95" cy="95" r="${R}" fill="none" stroke="var(--bg-hover)" stroke-width="24" />
+                  ${donutSegs}
+                  <text x="95" y="90" text-anchor="middle" fill="var(--text-muted)" font-size="11">Расходы</text>
+                  <text x="95" y="109" text-anchor="middle" fill="var(--text)" font-size="13.5" font-weight="700">${fmtMoney(totalMonthExp, base)}</text>
+                </svg>
+              </div>
+              <div class="stack" style="gap:10px;">
+                ${catEntries.map(([cat, val], i) => {
+                  const pct = totalMonthExp > 0 ? Math.round((val / totalMonthExp) * 100) : 0;
+                  const color = CAT_COLORS[i % CAT_COLORS.length];
+                  return `
+                    <div>
+                      <div style="display:flex;justify-content:space-between;font-size:13px;margin-bottom:4px;">
+                        <span><span style="color:${color};">●</span> <b>${esc(cat)}</b></span>
+                        <span><b>${fmtMoney(val, base)}</b> <span class="text-muted">(${pct}%)</span></span>
+                      </div>
+                      <div class="progress-bar">
+                        <div class="progress-fill" style="width:${pct}%;background:${color};"></div>
+                      </div>
+                    </div>
+                  `;
+                }).join("")}
+              </div>
+            </div>
+          ` : `<div class="empty-state">За ${analyticsMonth} расходов не записано</div>`}
         </div>
-        <div class="chart-wrap">
-          <svg class="svg-chart" viewBox="0 0 ${W} ${H}">${yTicks}${bars}</svg>
-        </div>
-        <div style="margin-top:14px;overflow-x:auto;">
-          <table style="width:100%;border-collapse:collapse;font-size:13px;">
-            <thead>
-              <tr style="border-bottom:1px solid var(--border);color:var(--text-muted);text-align:left;">
-                <th style="padding:8px 6px;">Месяц</th>
-                <th style="padding:8px 6px;">Доходы</th>
-                <th style="padding:8px 6px;">Расходы</th>
-                <th style="padding:8px 6px;">Накопления</th>
-              </tr>
-            </thead>
-            <tbody>
-              ${months.map(m => `
-                <tr style="border-bottom:1px solid var(--border);">
-                  <td style="padding:8px 6px;font-weight:600;">${m.label}</td>
-                  <td style="padding:8px 6px;" class="text-green">${fmtMoney(m.inc, base)}</td>
-                  <td style="padding:8px 6px;" class="text-red">${fmtMoney(m.exp, base)}</td>
-                  <td style="padding:8px 6px;color:var(--accent);font-weight:600;">${fmtMoney(m.sav, base)}</td>
+
+        <div class="card">
+          <div class="card-header">
+            <h2 class="card-title">Доходы / Расходы / Накопления за 6 месяцев (${base})</h2>
+            <div style="display:flex;gap:12px;font-size:12px;">
+              <span style="color:var(--green);">■ Доходы</span>
+              <span style="color:var(--red);">■ Расходы</span>
+              <span style="color:var(--accent);">■ Накопления</span>
+            </div>
+          </div>
+          <div class="chart-wrap">
+            <svg class="svg-chart" viewBox="0 0 ${W} ${H}">${yTicks}${bars}</svg>
+          </div>
+          <div style="margin-top:14px;overflow-x:auto;">
+            <table style="width:100%;border-collapse:collapse;font-size:13px;">
+              <thead>
+                <tr style="border-bottom:1px solid var(--border);color:var(--text-muted);text-align:left;">
+                  <th style="padding:8px 6px;">Месяц</th>
+                  <th style="padding:8px 6px;">Доходы</th>
+                  <th style="padding:8px 6px;">Расходы</th>
+                  <th style="padding:8px 6px;">Накопления</th>
                 </tr>
-              `).join("")}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                ${months.map(m => `
+                  <tr style="border-bottom:1px solid var(--border);">
+                    <td style="padding:8px 6px;font-weight:600;">${m.label}</td>
+                    <td style="padding:8px 6px;" class="text-green">${fmtMoney(m.inc, base)}</td>
+                    <td style="padding:8px 6px;" class="text-red">${fmtMoney(m.exp, base)}</td>
+                    <td style="padding:8px 6px;color:var(--accent);font-weight:600;">${fmtMoney(m.sav, base)}</td>
+                  </tr>
+                `).join("")}
+              </tbody>
+            </table>
+          </div>
         </div>
       </div>
     `;
@@ -1169,7 +1680,11 @@
 
   function renderHabits() {
     const t = todayISO();
-    // Completion chart for last N days
+    const yest = offsetISO(-1);
+    const dateBadge = habitDate === t ? "Сегодня" : habitDate === yest ? "Вчера" : habitDate;
+    const checkin = (state.dailyCheckins && state.dailyCheckins[habitDate]) || { rating: 0, note: "" };
+
+    // Completion chart
     const days = [];
     for (let i = habitChartDays - 1; i >= 0; i--) {
       const iso = offsetISO(-i);
@@ -1188,18 +1703,24 @@
       const h = (d.pct / 100) * ch;
       const color = d.pct >= 80 ? "var(--green)" : d.pct >= 40 ? "var(--accent)" : "var(--amber)";
       return `
-        <rect x="${x}" y="${padT + ch - h}" width="${bw}" height="${Math.max(2, h)}" rx="4" fill="${d.total ? color : "var(--border)"}">
+        <rect x="${x}" y="${padT + ch - h}" width="${bw}" height="${Math.max(2, h)}" rx="4" fill="${d.total ? color : "var(--border)"}" style="cursor:pointer;" onclick="setHabitDate('${d.iso}')">
           <title>${d.iso}: ${d.done}/${d.total} (${d.pct}%)</title>
         </rect>
         ${(habitChartDays <= 14 || idx % 2 === 0) ? `<text x="${x + bw / 2}" y="${H - 10}" text-anchor="middle" fill="var(--text-muted)" font-size="10">${d.label}</text>` : ""}
       `;
     }).join("");
 
+    // Recent check-ins (last 7 entries)
+    const recentCheckins = Object.entries(state.dailyCheckins || {})
+      .filter(([_, c]) => c && (c.rating || (c.note && c.note.trim())))
+      .sort((a, b) => b[0].localeCompare(a[0]))
+      .slice(0, 7);
+
     return `
       <div class="page-header">
         <div>
-          <h1 class="page-title">Привычки</h1>
-          <div class="page-sub">Гибкие графики (дни недели и цикл 2/2), счётчики и серии</div>
+          <h1 class="page-title">Привычки и итог дня</h1>
+          <div class="page-sub">Отмечай за сегодня, вчера или любой день • оценивай качество дня</div>
         </div>
         <button class="btn btn-primary" onclick="openHabitModal()">+ Новая привычка</button>
       </div>
@@ -1207,20 +1728,65 @@
       <div class="stack">
         <div class="card">
           <div class="card-header">
-            <h2 class="card-title">Сегодня (${t})</h2>
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+              <h2 class="card-title">Список на</h2>
+              <div class="date-switcher">
+                <button class="btn btn-xs" onclick="shiftHabitDate(-1)" title="Предыдущий день">←</button>
+                <input type="date" value="${habitDate}" max="${t}" onchange="setHabitDate(this.value)" />
+                <button class="btn btn-xs" onclick="shiftHabitDate(1)" ${habitDate >= t ? "disabled" : ""} title="Следующий день">→</button>
+              </div>
+              <span class="badge badge-accent">${dateBadge}</span>
+              ${habitDate !== t ? `<button class="btn btn-xs" onclick="setHabitDate('${t}')">К сегодня</button>` : `<button class="btn btn-xs" onclick="setHabitDate('${yest}')">За вчера</button>`}
+            </div>
           </div>
           ${state.habits.length ? state.habits.map(h => {
-            const sched = isHabitScheduled(h, t);
+            const sched = isHabitScheduled(h, habitDate);
             return `<div style="${sched ? "" : "opacity:0.55;"}">
               ${!sched ? `<div style="font-size:11px;color:var(--text-muted);margin-bottom:-6px;">Выходной по графику (можно отметить дополнительно)</div>` : ""}
-              ${renderHabitRow(h, t)}
+              ${renderHabitRow(h, habitDate)}
             </div>`;
           }).join("") : `<div class="empty-state">Создайте первую привычку</div>`}
         </div>
 
         <div class="card">
           <div class="card-header">
-            <h2 class="card-title">График выполнения</h2>
+            <h2 class="card-title">📝 Итог дня (${dateBadge})</h2>
+            <span class="text-muted" style="font-size:12px;" id="day-note-counter">${(checkin.note || "").length} / 100</span>
+          </div>
+          <div class="field">
+            <label>Оценка качества дня</label>
+            <div class="rating-row">
+              ${DAY_RATINGS.map(r => `
+                <button type="button" class="rating-btn ${checkin.rating === r.v ? "active" : ""}" onclick="setDayRating('${habitDate}', ${r.v})">
+                  <span>${r.emoji}</span><span>${r.label}</span>
+                </button>
+              `).join("")}
+            </div>
+          </div>
+          <div style="display:flex;gap:8px;align-items:center;">
+            <input id="day-note-input" maxlength="100" value="${esc(checkin.note || "")}" placeholder="Коротко о дне (до 100 символов)..."
+              oninput="document.getElementById('day-note-counter').textContent = this.value.length + ' / 100'"
+              onkeydown="if(event.key==='Enter'){saveDayNote('${habitDate}');}" />
+            <button class="btn btn-primary" onclick="saveDayNote('${habitDate}')">Сохранить</button>
+          </div>
+          ${recentCheckins.length ? `
+            <div style="margin-top:14px;border-top:1px solid var(--border);padding-top:10px;">
+              <div class="kpi-label" style="margin-bottom:6px;">Последние заметки</div>
+              ${recentCheckins.map(([d, c]) => {
+                const em = (DAY_RATINGS.find(r => r.v === c.rating) || {}).emoji || "•";
+                return `<div style="display:flex;gap:8px;align-items:baseline;font-size:12.5px;padding:3px 0;cursor:pointer;" onclick="setHabitDate('${d}')">
+                  <span class="text-muted" style="flex-shrink:0;">${d}</span>
+                  <span>${em} ${c.rating ? `<b>${c.rating}/5</b>` : ""}</span>
+                  <span style="color:var(--text);">${esc(c.note || "")}</span>
+                </div>`;
+              }).join("")}
+            </div>
+          ` : ""}
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <h2 class="card-title">График выполнения (нажми на столбец, чтобы открыть день)</h2>
             <div style="display:flex;gap:6px;">
               <button class="btn btn-xs ${habitChartDays === 14 ? "btn-primary" : ""}" onclick="setHabitChartDays(14)">14 дней</button>
               <button class="btn btn-xs ${habitChartDays === 30 ? "btn-primary" : ""}" onclick="setHabitChartDays(30)">30 дней</button>
@@ -1248,13 +1814,11 @@
     const allExNames = [...new Set(state.workouts.flatMap(w => w.exercises.map(e => e.name)))];
     if (!selectedExercise && allExNames.length) selectedExercise = allExNames[0];
 
-    // Weight chart SVG
     const weightSvg = renderLineChart(
       sortedMetrics.map(m => ({ label: m.date.slice(5), value: Number(m.weight), tip: `${m.date}: ${m.weight} кг${m.fat ? `, жир ${m.fat}%` : ""}` })),
       "var(--cyan)", "кг"
     );
 
-    // Exercise volume chart (sets * reps)
     const exPoints = [];
     [...state.workouts].sort((a, b) => a.date.localeCompare(b.date)).forEach(w => {
       w.exercises.filter(e => e.name === selectedExercise).forEach(e => {
@@ -1268,12 +1832,39 @@
       <div class="page-header">
         <div>
           <h1 class="page-title">Тренировки и тело</h1>
-          <div class="page-sub">Лог упражнений, замеры веса и состава тела</div>
+          <div class="page-sub">Шаблоны тренировок, лог упражнений, вес и состав тела</div>
         </div>
         <div style="display:flex;gap:8px;flex-wrap:wrap;">
           <button class="btn btn-primary" onclick="openWorkoutModal()">+ Тренировка</button>
+          <button class="btn" onclick="openTemplateModal()">📋 + Шаблон</button>
           <button class="btn" onclick="openBodyModal()">⚖️ Замер тела</button>
         </div>
+      </div>
+
+      <div class="card" style="margin-bottom:16px;">
+        <div class="card-header">
+          <h2 class="card-title">📋 Шаблоны тренировок (запуск в 1 клик)</h2>
+          <button class="btn btn-xs" onclick="openTemplateModal()">+ Создать шаблон</button>
+        </div>
+        ${(state.workoutTemplates || []).length ? `
+          <div class="grid-3">
+            ${state.workoutTemplates.map(tpl => `
+              <div style="background:var(--bg);border:1px solid var(--border);border-radius:10px;padding:12px;display:flex;flex-direction:column;justify-content:space-between;gap:8px;">
+                <div>
+                  <div style="font-weight:600;margin-bottom:4px;">${esc(tpl.title)}</div>
+                  <div class="text-muted" style="font-size:12px;">
+                    ${tpl.exercises.map(e => `${esc(e.name)} (${e.sets}×${e.reps})`).join(" • ")}
+                  </div>
+                </div>
+                <div style="display:flex;gap:6px;">
+                  <button class="btn btn-xs btn-primary" style="flex:1;" onclick="openWorkoutModal('${tpl.id}')">▶ Начать</button>
+                  <button class="btn btn-xs" onclick="openTemplateModal('${tpl.id}')">✎</button>
+                  <button class="btn btn-xs btn-danger" onclick="deleteTemplate('${tpl.id}')">✕</button>
+                </div>
+              </div>
+            `).join("")}
+          </div>
+        ` : `<div class="empty-state" style="padding:12px;">Создайте шаблон, чтобы не вводить упражнения вручную каждый раз</div>`}
       </div>
 
       <div class="grid-2" style="margin-bottom:16px;">
@@ -1354,9 +1945,7 @@
           <text x="${padL - 6}" y="${padT + ch + 4}" text-anchor="end" fill="var(--text-muted)" font-size="10">${lo.toFixed(1)}</text>
           ${coords.length > 1 ? `<polyline fill="none" stroke="${color}" stroke-width="2.5" points="${poly}" />` : ""}
           ${coords.map(c => `
-            <circle cx="${c.x}" cy="${c.y}" r="4.5" fill="${color}">
-              <title>${esc(c.tip)}</title>
-            </circle>
+            <circle cx="${c.x}" cy="${c.y}" r="4.5" fill="${color}"><title>${esc(c.tip)}</title></circle>
             <text x="${c.x}" y="${H - 8}" text-anchor="middle" fill="var(--text-muted)" font-size="10">${c.label}</text>
           `).join("")}
         </svg>
@@ -1376,6 +1965,9 @@
       ? monthLogs.reduce((s, l) => s + timeToSleepAxisMin(l.bedtime), 0) / monthLogs.length : null;
     const avgWakeAxis = monthLogs.length
       ? monthLogs.reduce((s, l) => s + timeToSleepAxisMin(l.waketime), 0) / monthLogs.length : null;
+    const ratedLogs = monthLogs.filter(l => l.quality);
+    const avgQual = ratedLogs.length
+      ? (ratedLogs.reduce((s, l) => s + Number(l.quality), 0) / ratedLogs.length).toFixed(1) : null;
 
     const axisToHHMM = (ax) => {
       if (ax === null) return "—";
@@ -1383,7 +1975,6 @@
       return `${String(Math.floor(total / 60)).padStart(2, "0")}:${String(total % 60).padStart(2, "0")}`;
     };
 
-    // Monthly Sleep Chart: X = day 1..daysInMonth, Y = hours from 12:01 (bottom, 0) through 00:00 (middle) to 12:00 (top, 1439)
     const W = 780, H = 310, padL = 52, padR = 16, padT = 18, padB = 34;
     const cw = W - padL - padR, ch = H - padT - padB;
     const yTicksData = [
@@ -1421,18 +2012,17 @@
         const wakeAx = timeToSleepAxisMin(log.waketime);
         const dur = calcSleepDurationMin(log.bedtime, log.waketime);
         const color = dur >= 420 ? "var(--green)" : dur >= 360 ? "var(--accent)" : "var(--amber)";
-        const tipData = esc(`${log.date} | Отбой: ${log.bedtime} | Подъём: ${log.waketime} | Сон: ${fmtDuration(dur)}`);
+        const qStr = log.quality ? ` | Качество: ${log.quality}/5` : "";
+        const tStr = (log.tags && log.tags.length) ? ` | ${log.tags.join(", ")}` : "";
+        const tipData = esc(`${log.date} | ${log.bedtime}→${log.waketime} (${fmtDuration(dur)})${qStr}${tStr}`);
 
         if (wakeAx >= bedAx) {
           const yTop = padT + ch - (wakeAx / 1439) * ch;
           const yBot = padT + ch - (bedAx / 1439) * ch;
           barsSvg += `<rect x="${cx - barW / 2}" y="${yTop}" width="${barW}" height="${Math.max(4, yBot - yTop)}" rx="4" fill="${color}" style="cursor:pointer;" onmousemove="showSleepTip(event,'${tipData}')" onmouseleave="hideSleepTip()" onclick="showSleepTip(event,'${tipData}')"></rect>`;
         } else {
-          // Wraps past 12:00 noon
-          const y1Top = padT;
-          const y1Bot = padT + ch - (bedAx / 1439) * ch;
-          const y2Top = padT + ch - (wakeAx / 1439) * ch;
-          const y2Bot = padT + ch;
+          const y1Top = padT, y1Bot = padT + ch - (bedAx / 1439) * ch;
+          const y2Top = padT + ch - (wakeAx / 1439) * ch, y2Bot = padT + ch;
           barsSvg += `
             <rect x="${cx - barW / 2}" y="${y1Top}" width="${barW}" height="${Math.max(3, y1Bot - y1Top)}" rx="3" fill="${color}" onmousemove="showSleepTip(event,'${tipData}')" onmouseleave="hideSleepTip()"></rect>
             <rect x="${cx - barW / 2}" y="${y2Top}" width="${barW}" height="${Math.max(3, y2Bot - y2Top)}" rx="3" fill="${color}" onmousemove="showSleepTip(event,'${tipData}')" onmouseleave="hideSleepTip()"></rect>
@@ -1445,7 +2035,7 @@
       <div class="page-header">
         <div>
           <h1 class="page-title">Трекер сна</h1>
-          <div class="page-sub">Ось Y: снизу 12:01 → центр 00:00 → верх 12:00</div>
+          <div class="page-sub">Ось Y: снизу 12:01 → центр 00:00 → верх 12:00 • оценки качества и теги</div>
         </div>
         <div style="display:flex;gap:8px;align-items:center;">
           <input type="month" value="${sleepMonth}" style="width:auto;" onchange="setSleepMonth(this.value)" />
@@ -1453,11 +2043,16 @@
         </div>
       </div>
 
-      <div class="grid-3" style="margin-bottom:16px;">
+      <div class="grid-4" style="margin-bottom:16px;">
         <div class="card">
           <div class="kpi-label">Средняя длительность</div>
           <div class="kpi-value">${monthLogs.length ? fmtDuration(avgDur) : "—"}</div>
-          <div class="kpi-sub">Записей за месяц: ${monthLogs.length}</div>
+          <div class="kpi-sub">Записей: ${monthLogs.length}</div>
+        </div>
+        <div class="card">
+          <div class="kpi-label">Среднее качество</div>
+          <div class="kpi-value">${avgQual ? `⭐ ${avgQual} / 5` : "—"}</div>
+          <div class="kpi-sub">Оценено ночей: ${ratedLogs.length}</div>
         </div>
         <div class="card">
           <div class="kpi-label">Средний отбой</div>
@@ -1490,9 +2085,11 @@
         ${monthLogs.length ? [...monthLogs].sort((a,b) => b.date.localeCompare(a.date)).map(l => `
           <div class="list-item">
             <div>
-              <strong>${l.date}</strong> • <span class="text-muted">${l.bedtime} → ${l.waketime}</span>
+              <div><strong>${l.date}</strong> • <span class="text-muted">${l.bedtime} → ${l.waketime}</span></div>
+              ${(l.tags && l.tags.length) ? `<div style="display:flex;gap:4px;flex-wrap:wrap;margin-top:4px;">${l.tags.map(tg => `<span class="badge badge-cyan">${esc(tg)}</span>`).join("")}</div>` : ""}
             </div>
-            <div style="display:flex;align-items:center;gap:10px;">
+            <div style="display:flex;align-items:center;gap:8px;flex-shrink:0;">
+              ${l.quality ? `<span class="badge badge-amber">⭐ ${l.quality}/5</span>` : ""}
               <span class="badge badge-accent">${fmtDuration(calcSleepDurationMin(l.bedtime, l.waketime))}</span>
               <button class="btn btn-xs btn-danger" onclick="deleteSleep('${l.id}')">✕</button>
             </div>
@@ -1503,7 +2100,7 @@
   }
 
   // =========================================================================
-  // 7. МОДАЛЬНЫЕ ОКНА И ДЕЙСТВИЯ
+  // 8. МОДАЛЬНЫЕ ОКНА И ДЕЙСТВИЯ
   // =========================================================================
   function openModal(html) {
     document.getElementById("modal-content").innerHTML = html;
@@ -1512,10 +2109,20 @@
   window.closeModal = function() {
     document.getElementById("modal-backdrop").classList.remove("open");
   };
-
   function esc(str) {
     return String(str ?? "").replace(/[&<>"']/g, m => ({ "&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;" }[m]));
   }
+
+  // Mobile FAB
+  window.toggleFab = function(force = null) {
+    const menu = document.getElementById("fab-menu");
+    const btn = document.getElementById("fab-main");
+    const bd = document.getElementById("fab-backdrop");
+    const next = force !== null ? force : !menu.classList.contains("open");
+    menu.classList.toggle("open", next);
+    btn.classList.toggle("open", next);
+    bd.classList.toggle("open", next);
+  };
 
   // Navigation
   window.goPage = function(page) {
@@ -1543,14 +2150,16 @@
     if (!("Notification" in window)) return alert("Браузер не поддерживает уведомления.");
     const res = await Notification.requestPermission();
     if (res === "granted") {
-      checkDepositNotifications();
+      checkBrowserNotifications();
       render();
     }
   };
 
-  // --- Finance modals & actions ---
+  // --- Finance actions ---
   window.setFinanceTab = (t) => { financeTab = t; render(); };
-  window.changeBaseCurrency = (c) => { state.settings.baseCurrency = c; saveState(); };
+  window.setAnalyticsMonth = (m) => { analyticsMonth = m; render(); };
+  window.setHistoryFilter = (key, val) => { historyFilter[key] = val; render(); };
+  window.changeBaseCurrency = (c) => { state.settings.baseCurrency = c; state.settingsUpdatedAt = Date.now(); saveState(); };
 
   window.openAccountModal = function(editId = null) {
     const acc = editId ? state.accounts.find(a => a.id === editId) : null;
@@ -1560,7 +2169,7 @@
         <button class="modal-close" onclick="closeModal()">×</button>
       </div>
       <form onsubmit="saveAccount(event, '${editId || ""}')">
-        <div class="field"><label>Название</label><input id="acc-name" required value="${esc(acc?.name || "")}" placeholder="Например: Тинькофф, Вклад 18%" /></div>
+        <div class="field"><label>Название</label><input id="acc-name" required value="${esc(acc?.name || "")}" placeholder="Например: Карта, Вклад 18%" /></div>
         <div class="form-row">
           <div class="field">
             <label>Тип</label>
@@ -1595,7 +2204,8 @@
       currency: document.getElementById("acc-cur").value,
       balance: Number(document.getElementById("acc-bal").value) || 0,
       endDate: document.getElementById("acc-end").value || "",
-      rate: Number(document.getElementById("acc-rate").value) || 0
+      rate: Number(document.getElementById("acc-rate").value) || 0,
+      updatedAt: Date.now()
     };
     if (editId) state.accounts = state.accounts.map(a => a.id === editId ? obj : a);
     else state.accounts.push(obj);
@@ -1605,48 +2215,54 @@
 
   window.deleteAccount = function(id) {
     if (!confirm("Удалить счёт?")) return;
+    markDeleted(id);
     state.accounts = state.accounts.filter(a => a.id !== id);
     saveState();
   };
 
-  window.openTxModal = function() {
+  window.openTxModal = function(editId = null) {
     if (!state.accounts.length) return alert("Сначала создайте хотя бы один счёт.");
+    const tx = editId ? state.transactions.find(t => t.id === editId) : null;
     const firstAcc = state.accounts[0];
+    const selAccId = tx ? tx.accountId : firstAcc.id;
+    const selCur = tx ? tx.currency : firstAcc.currency;
+    const selType = tx ? tx.type : "expense";
+
     openModal(`
       <div class="modal-header">
-        <h3 class="modal-title">Новая операция</h3>
+        <h3 class="modal-title">${tx ? "Редактировать операцию" : "Новая операция"}</h3>
         <button class="modal-close" onclick="closeModal()">×</button>
       </div>
-      <form onsubmit="saveTx(event)">
+      <form onsubmit="saveTx(event, '${editId || ""}')">
         <div class="form-row">
           <div class="field">
             <label>Тип</label>
             <select id="tx-type" onchange="document.getElementById('tx-to-wrap').style.display=this.value==='transfer'?'block':'none'">
-              <option value="expense">Расход</option>
-              <option value="income">Доход</option>
-              <option value="transfer">Перевод между счетами</option>
+              <option value="expense" ${selType === "expense" ? "selected" : ""}>Расход</option>
+              <option value="income" ${selType === "income" ? "selected" : ""}>Доход</option>
+              <option value="transfer" ${selType === "transfer" ? "selected" : ""}>Перевод между счетами</option>
             </select>
           </div>
-          <div class="field"><label>Дата</label><input id="tx-date" type="date" value="${todayISO()}" required /></div>
+          <div class="field"><label>Дата</label><input id="tx-date" type="date" value="${tx?.date || todayISO()}" required /></div>
         </div>
         <div class="field">
           <label>Счёт</label>
           <select id="tx-acc" onchange="updateTxConversion()">
-            ${state.accounts.map(a => `<option value="${a.id}">${esc(a.name)} (${a.currency})</option>`).join("")}
+            ${state.accounts.map(a => `<option value="${a.id}" ${a.id === selAccId ? "selected" : ""}>${esc(a.name)} (${a.currency})</option>`).join("")}
           </select>
         </div>
-        <div class="field" id="tx-to-wrap" style="display:none;">
+        <div class="field" id="tx-to-wrap" style="display:${selType === "transfer" ? "block" : "none"};">
           <label>На счёт (для перевода)</label>
           <select id="tx-to-acc">
-            ${state.accounts.map(a => `<option value="${a.id}">${esc(a.name)} (${a.currency})</option>`).join("")}
+            ${state.accounts.map(a => `<option value="${a.id}" ${a.id === tx?.toAccountId ? "selected" : ""}>${esc(a.name)} (${a.currency})</option>`).join("")}
           </select>
         </div>
         <div class="form-row">
-          <div class="field"><label>Сумма</label><input id="tx-amt" type="number" step="0.01" required oninput="updateTxConversion()" placeholder="1000" /></div>
+          <div class="field"><label>Сумма</label><input id="tx-amt" type="number" step="0.01" required value="${tx?.amount ?? ""}" oninput="updateTxConversion()" placeholder="1000" /></div>
           <div class="field">
             <label>Валюта операции</label>
             <select id="tx-cur" onchange="updateTxConversion()">
-              ${Object.keys(CURRENCIES).map(c => `<option value="${c}" ${c === firstAcc.currency ? "selected" : ""}>${c} (${CURRENCIES[c].symbol})</option>`).join("")}
+              ${Object.keys(CURRENCIES).map(c => `<option value="${c}" ${c === selCur ? "selected" : ""}>${c} (${CURRENCIES[c].symbol})</option>`).join("")}
             </select>
           </div>
         </div>
@@ -1658,12 +2274,13 @@
           </div>
         </div>
         <div class="form-row">
-          <div class="field"><label>Категория</label><input id="tx-cat" placeholder="Продукты, Зарплата..." /></div>
-          <div class="field"><label>Комментарий</label><input id="tx-note" placeholder="Необязательно" /></div>
+          <div class="field"><label>Категория</label><input id="tx-cat" value="${esc(tx?.category || "")}" placeholder="Продукты, Транспорт, Зарплата..." /></div>
+          <div class="field"><label>Комментарий</label><input id="tx-note" value="${esc(tx?.note || "")}" placeholder="Необязательно" /></div>
         </div>
-        <button class="btn btn-primary" style="width:100%;">Добавить операцию</button>
+        <button class="btn btn-primary" style="width:100%;">${tx ? "Сохранить изменения" : "Добавить операцию"}</button>
       </form>
     `);
+    updateTxConversion();
   };
 
   window.updateTxConversion = function() {
@@ -1689,32 +2306,62 @@
     document.getElementById("tx-acc-amt").value = Number((amt * rate).toFixed(2));
   };
 
-  window.saveTx = function(e) {
+  function reverseTxBalance(tx) {
+    const acc = state.accounts.find(a => a.id === tx.accountId);
+    if (acc) {
+      if (tx.type === "income") acc.balance -= tx.accountAmount;
+      else if (tx.type === "expense" || tx.type === "transfer") acc.balance += tx.accountAmount;
+      acc.updatedAt = Date.now();
+    }
+    if (tx.type === "transfer" && tx.toAccountId) {
+      const toAcc = state.accounts.find(a => a.id === tx.toAccountId);
+      if (toAcc && toAcc.id !== tx.accountId) {
+        toAcc.balance -= (tx.toAccountAmount || convertAmount(tx.amount, tx.currency, toAcc.currency));
+        toAcc.updatedAt = Date.now();
+      }
+    }
+  }
+
+  window.saveTx = function(e, editId) {
     e.preventDefault();
+    if (editId) {
+      const oldTx = state.transactions.find(t => t.id === editId);
+      if (oldTx) reverseTxBalance(oldTx);
+    }
+
     const type = document.getElementById("tx-type").value;
     const accId = document.getElementById("tx-acc").value;
     const acc = state.accounts.find(a => a.id === accId);
     const amount = Number(document.getElementById("tx-amt").value) || 0;
     const currency = document.getElementById("tx-cur").value;
     const accountAmount = acc.currency !== currency ? (Number(document.getElementById("tx-acc-amt").value) || convertAmount(amount, currency, acc.currency)) : amount;
+    let toAccountId = null, toAccountAmount = 0;
 
     if (type === "income") acc.balance += accountAmount;
     else if (type === "expense") acc.balance -= accountAmount;
     else if (type === "transfer") {
-      const toAcc = state.accounts.find(a => a.id === document.getElementById("tx-to-acc").value);
+      toAccountId = document.getElementById("tx-to-acc").value;
+      const toAcc = state.accounts.find(a => a.id === toAccountId);
       acc.balance -= accountAmount;
       if (toAcc && toAcc.id !== acc.id) {
-        toAcc.balance += convertAmount(amount, currency, toAcc.currency);
+        toAccountAmount = convertAmount(amount, currency, toAcc.currency);
+        toAcc.balance += toAccountAmount;
+        toAcc.updatedAt = Date.now();
       }
     }
+    acc.updatedAt = Date.now();
 
-    state.transactions.push({
-      id: uid(),
+    const obj = {
+      id: editId || uid(),
       date: document.getElementById("tx-date").value,
-      type, accountId: accId, amount, currency, accountAmount,
+      type, accountId: accId, toAccountId, amount, currency, accountAmount, toAccountAmount,
       category: document.getElementById("tx-cat").value.trim() || (type === "income" ? "Доход" : type === "transfer" ? "Перевод" : "Расход"),
-      note: document.getElementById("tx-note").value.trim()
-    });
+      note: document.getElementById("tx-note").value.trim(),
+      updatedAt: Date.now()
+    };
+
+    if (editId) state.transactions = state.transactions.map(t => t.id === editId ? obj : t);
+    else state.transactions.push(obj);
     closeModal();
     saveState();
   };
@@ -1722,11 +2369,8 @@
   window.deleteTx = function(id) {
     const tx = state.transactions.find(t => t.id === id);
     if (!tx) return;
-    const acc = state.accounts.find(a => a.id === tx.accountId);
-    if (acc) {
-      if (tx.type === "income") acc.balance -= tx.accountAmount;
-      else if (tx.type === "expense") acc.balance += tx.accountAmount;
-    }
+    reverseTxBalance(tx);
+    markDeleted(id);
     state.transactions = state.transactions.filter(t => t.id !== id);
     saveState();
   };
@@ -1754,6 +2398,7 @@
       EUR: Number(document.getElementById("rate-eur").value) || 100,
       KZT: Number(document.getElementById("rate-kzt").value) || 0.19
     };
+    state.settingsUpdatedAt = Date.now();
     closeModal();
     saveState();
   };
@@ -1786,7 +2431,8 @@
       target: Number(document.getElementById("g-target").value) || 1,
       saved: Number(document.getElementById("g-saved").value) || 0,
       currency: document.getElementById("g-cur").value,
-      deadline: document.getElementById("g-dead").value
+      deadline: document.getElementById("g-dead").value,
+      updatedAt: Date.now()
     });
     closeModal();
     saveState();
@@ -1796,10 +2442,11 @@
     const val = prompt(`На сколько пополнить «${g.name}» (${g.currency})?`, "5000");
     if (val && !isNaN(Number(val))) {
       g.saved += Number(val);
+      g.updatedAt = Date.now();
       saveState();
     }
   };
-  window.deleteGoal = (id) => { state.goals = state.goals.filter(g => g.id !== id); saveState(); };
+  window.deleteGoal = (id) => { markDeleted(id); state.goals = state.goals.filter(g => g.id !== id); saveState(); };
 
   window.openRecurringModal = function() {
     if (!state.accounts.length) return alert("Сначала создайте счёт.");
@@ -1836,7 +2483,8 @@
       amount: Number(document.getElementById("r-amt").value) || 0,
       currency: document.getElementById("r-cur").value,
       accountId: document.getElementById("r-acc").value,
-      category: document.getElementById("r-cat").value.trim() || "Регулярный"
+      category: document.getElementById("r-cat").value.trim() || "Регулярный",
+      updatedAt: Date.now()
     });
     closeModal();
     saveState();
@@ -1848,30 +2496,188 @@
     const accAmt = convertAmount(r.amount, r.currency, acc.currency);
     if (r.type === "income") acc.balance += accAmt;
     else acc.balance -= accAmt;
+    acc.updatedAt = Date.now();
     state.transactions.push({
       id: uid(), date: todayISO(), type: r.type, accountId: acc.id,
       amount: r.amount, currency: r.currency, accountAmount: accAmt,
-      category: r.category, note: r.name
+      category: r.category, note: r.name, updatedAt: Date.now()
     });
     saveState();
   };
-  window.deleteRecurring = (id) => { state.recurring = state.recurring.filter(r => r.id !== id); saveState(); };
+  window.deleteRecurring = (id) => { markDeleted(id); state.recurring = state.recurring.filter(r => r.id !== id); saveState(); };
 
-  // --- Habits modals & actions ---
+  // --- Debts ---
+  window.openDebtModal = function(editId = null) {
+    const d = editId ? (state.debts || []).find(x => x.id === editId) : null;
+    const isInst = d ? d.type === "installment" : false;
+    openModal(`
+      <div class="modal-header">
+        <h3 class="modal-title">${d ? "Редактировать долг" : "Новый долг / рассрочка"}</h3>
+        <button class="modal-close" onclick="closeModal()">×</button>
+      </div>
+      <form onsubmit="saveDebt(event, '${editId || ""}')">
+        <div class="field"><label>Кому / куда должен</label><input id="d-creditor" required value="${esc(d?.creditor || "")}" placeholder="Например: Kaspi рассрочка, Друг, Кредит..." /></div>
+        <div class="form-row">
+          <div class="field">
+            <label>Формат долга</label>
+            <select id="d-type" onchange="document.getElementById('d-inst-fields').style.display=this.value==='installment'?'grid':'none'">
+              <option value="lump" ${!isInst ? "selected" : ""}>Разовая сумма</option>
+              <option value="installment" ${isInst ? "selected" : ""}>Ежемесячный платёж</option>
+            </select>
+          </div>
+          <div class="field">
+            <label>Валюта</label>
+            <select id="d-cur">${Object.keys(CURRENCIES).map(c => `<option value="${c}" ${(d?.currency || state.settings.baseCurrency) === c ? "selected" : ""}>${c} (${CURRENCIES[c].symbol})</option>`).join("")}</select>
+          </div>
+        </div>
+        <div class="form-row">
+          <div class="field"><label>Общая сумма долга</label><input id="d-total" type="number" step="0.01" required value="${d?.totalAmount ?? ""}" placeholder="50000" /></div>
+          <div class="field"><label>Уже выплачено</label><input id="d-paid" type="number" step="0.01" value="${d?.paidAmount ?? 0}" /></div>
+        </div>
+        <div id="d-inst-fields" class="form-row" style="display:${isInst ? "grid" : "none"};">
+          <div class="field"><label>Ежемесячный платёж</label><input id="d-monthly" type="number" step="0.01" value="${d?.monthlyPayment ?? ""}" placeholder="5000" /></div>
+          <div class="field"><label>День платежа (1–31)</label><input id="d-day" type="number" min="1" max="31" value="${d?.paymentDay ?? ""}" placeholder="15" /></div>
+        </div>
+        <div class="form-row">
+          <div class="field"><label>Срок погашения (необяз.)</label><input id="d-due" type="date" value="${d?.dueDate || ""}" /></div>
+          <div class="field"><label>Комментарий</label><input id="d-note" value="${esc(d?.note || "")}" placeholder="Необязательно" /></div>
+        </div>
+        <button class="btn btn-primary" style="width:100%;">Сохранить</button>
+      </form>
+    `);
+  };
+  window.saveDebt = function(e, editId) {
+    e.preventDefault();
+    if (!Array.isArray(state.debts)) state.debts = [];
+    const obj = {
+      id: editId || uid(),
+      creditor: document.getElementById("d-creditor").value.trim(),
+      type: document.getElementById("d-type").value,
+      currency: document.getElementById("d-cur").value,
+      totalAmount: Number(document.getElementById("d-total").value) || 0,
+      paidAmount: Number(document.getElementById("d-paid").value) || 0,
+      monthlyPayment: Number(document.getElementById("d-monthly").value) || 0,
+      paymentDay: Number(document.getElementById("d-day").value) || null,
+      dueDate: document.getElementById("d-due").value || "",
+      note: document.getElementById("d-note").value.trim(),
+      updatedAt: Date.now()
+    };
+    if (editId) state.debts = state.debts.map(x => x.id === editId ? obj : x);
+    else state.debts.push(obj);
+    closeModal();
+    saveState();
+  };
+  window.openPayDebtModal = function(id) {
+    const d = (state.debts || []).find(x => x.id === id);
+    if (!d) return;
+    const rem = Math.max(0, (Number(d.totalAmount) || 0) - (Number(d.paidAmount) || 0));
+    const defPay = d.type === "installment" && d.monthlyPayment > 0 ? Math.min(rem, d.monthlyPayment) : rem;
+    openModal(`
+      <div class="modal-header">
+        <h3 class="modal-title">Платёж по долгу: ${esc(d.creditor)}</h3>
+        <button class="modal-close" onclick="closeModal()">×</button>
+      </div>
+      <form onsubmit="confirmPayDebt(event, '${d.id}')">
+        <div class="field">
+          <label>Сумма платежа (${d.currency}) — осталось ${fmtMoney(rem, d.currency)}</label>
+          <input id="dp-amt" type="number" step="0.01" required value="${defPay}" />
+        </div>
+        <div class="field">
+          <label>Списать со счёта (необязательно)</label>
+          <select id="dp-acc">
+            <option value="">Не списывать со счёта (только уменьшить долг)</option>
+            ${state.accounts.map(a => `<option value="${a.id}">${esc(a.name)} (${fmtMoney(a.balance, a.currency)})</option>`).join("")}
+          </select>
+        </div>
+        <button class="btn btn-primary" style="width:100%;">Засчитать платёж</button>
+      </form>
+    `);
+  };
+  window.confirmPayDebt = function(e, id) {
+    e.preventDefault();
+    const d = (state.debts || []).find(x => x.id === id);
+    if (!d) return;
+    const payAmt = Number(document.getElementById("dp-amt").value) || 0;
+    if (payAmt <= 0) return;
+    d.paidAmount = (Number(d.paidAmount) || 0) + payAmt;
+    d.updatedAt = Date.now();
+
+    const accId = document.getElementById("dp-acc").value;
+    if (accId) {
+      const acc = state.accounts.find(a => a.id === accId);
+      if (acc) {
+        const accAmt = convertAmount(payAmt, d.currency, acc.currency);
+        acc.balance -= accAmt;
+        acc.updatedAt = Date.now();
+        state.transactions.push({
+          id: uid(), date: todayISO(), type: "expense", accountId: acc.id,
+          amount: payAmt, currency: d.currency, accountAmount: accAmt,
+          category: "Погашение долга", note: d.creditor, updatedAt: Date.now()
+        });
+      }
+    }
+    closeModal();
+    saveState();
+  };
+  window.deleteDebt = (id) => {
+    if (!confirm("Удалить запись о долге?")) return;
+    markDeleted(id);
+    state.debts = (state.debts || []).filter(d => d.id !== id);
+    saveState();
+  };
+
+  // --- Habits & Daily Check-in actions ---
+  window.setHabitDate = (iso) => {
+    if (!iso) return;
+    const t = todayISO();
+    habitDate = iso > t ? t : iso;
+    render();
+  };
+  window.shiftHabitDate = (delta) => {
+    const next = offsetISO(delta, habitDate);
+    if (next <= todayISO()) { habitDate = next; render(); }
+  };
   window.toggleHabit = function(id, iso) {
     const h = state.habits.find(x => x.id === id);
     if (!h.logs) h.logs = {};
+    if (!h.logUpdatedAt) h.logUpdatedAt = {};
     h.logs[iso] = h.logs[iso] ? 0 : 1;
+    h.logUpdatedAt[iso] = Date.now();
+    h.updatedAt = Date.now();
     saveState();
   };
   window.stepHabit = function(id, iso, dir) {
     const h = state.habits.find(x => x.id === id);
     if (!h.logs) h.logs = {};
+    if (!h.logUpdatedAt) h.logUpdatedAt = {};
     h.logs[iso] = Math.max(0, (Number(h.logs[iso]) || 0) + dir * (Number(h.step) || 1));
+    h.logUpdatedAt[iso] = Date.now();
+    h.updatedAt = Date.now();
     saveState();
   };
-  window.deleteHabit = (id) => { if (confirm("Удалить привычку?")) { state.habits = state.habits.filter(h => h.id !== id); saveState(); } };
+  window.deleteHabit = (id) => {
+    if (confirm("Удалить привычку?")) {
+      markDeleted(id);
+      state.habits = state.habits.filter(h => h.id !== id);
+      saveState();
+    }
+  };
   window.setHabitChartDays = (d) => { habitChartDays = d; render(); };
+
+  window.setDayRating = function(iso, val) {
+    if (!state.dailyCheckins) state.dailyCheckins = {};
+    const cur = state.dailyCheckins[iso] || { rating: 0, note: "" };
+    state.dailyCheckins[iso] = { ...cur, rating: cur.rating === val ? 0 : val, updatedAt: Date.now() };
+    saveState();
+  };
+  window.saveDayNote = function(iso) {
+    const input = document.getElementById("day-note-input");
+    if (!input) return;
+    if (!state.dailyCheckins) state.dailyCheckins = {};
+    const cur = state.dailyCheckins[iso] || { rating: 0, note: "" };
+    state.dailyCheckins[iso] = { ...cur, note: input.value.trim().slice(0, 100), updatedAt: Date.now() };
+    saveState();
+  };
 
   window.openHabitModal = function() {
     const dayNames = [{d:1,l:"Пн"},{d:2,l:"Вт"},{d:3,l:"Ср"},{d:4,l:"Чт"},{d:5,l:"Пт"},{d:6,l:"Сб"},{d:0,l:"Вс"}];
@@ -1919,7 +2725,6 @@
       </form>
     `);
   };
-
   window.saveHabit = function(e) {
     e.preventDefault();
     const days = [...document.querySelectorAll("#h-day-pills .day-pill.selected")].map(b => Number(b.dataset.day));
@@ -1936,24 +2741,34 @@
       cycleOn: Number(document.getElementById("h-on").value) || 2,
       cycleOff: Number(document.getElementById("h-off").value) || 2,
       cycleStart: document.getElementById("h-start").value || todayISO(),
-      logs: {}
+      logs: {}, logUpdatedAt: {}, updatedAt: Date.now()
     });
     closeModal();
     saveState();
   };
 
-  // --- Workouts & Body modals ---
+  // --- Workouts, Templates & Body ---
   window.setSelectedExercise = (n) => { selectedExercise = n; render(); };
 
-  window.openWorkoutModal = function() {
+  window.openWorkoutModal = function(templateId = null) {
+    const tpl = templateId ? (state.workoutTemplates || []).find(t => t.id === templateId) : null;
     openModal(`
       <div class="modal-header">
-        <h3 class="modal-title">Записать тренировку</h3>
+        <h3 class="modal-title">${tpl ? `Тренировка по шаблону` : "Записать тренировку"}</h3>
         <button class="modal-close" onclick="closeModal()">×</button>
       </div>
       <form onsubmit="saveWorkout(event)">
+        ${(state.workoutTemplates || []).length && !tpl ? `
+          <div class="field">
+            <label>Загрузить из шаблона (необязательно)</label>
+            <select onchange="if(this.value) openWorkoutModal(this.value)">
+              <option value="">— Выбрать шаблон —</option>
+              ${state.workoutTemplates.map(t => `<option value="${t.id}">${esc(t.title)}</option>`).join("")}
+            </select>
+          </div>
+        ` : ""}
         <div class="form-row">
-          <div class="field"><label>Название</label><input id="w-title" required value="Тренировка" /></div>
+          <div class="field"><label>Название</label><input id="w-title" required value="${esc(tpl?.title || "Тренировка")}" /></div>
           <div class="field"><label>Дата</label><input id="w-date" type="date" value="${todayISO()}" required /></div>
         </div>
         <div id="w-ex-list" class="stack" style="gap:8px;margin-bottom:10px;"></div>
@@ -1961,20 +2776,27 @@
         <button class="btn btn-primary" style="width:100%;">Сохранить тренировку</button>
       </form>
     `);
-    addExRow();
+    if (tpl && tpl.exercises.length) {
+      tpl.exercises.forEach(ex => addExRow(ex));
+    } else {
+      addExRow();
+    }
   };
 
-  window.addExRow = function() {
-    const wrap = document.getElementById("w-ex-list");
+  window.addExRow = function(ex = null, containerId = "w-ex-list") {
+    const wrap = document.getElementById(containerId);
     const div = document.createElement("div");
     div.className = "ex-row";
     div.style.cssText = "background:var(--bg);border:1px solid var(--border);border-radius:10px;padding:10px;";
     div.innerHTML = `
-      <div class="field" style="margin-bottom:6px;"><input class="ex-name" required placeholder="Упражнение (Отжимания, Тяга резинки...)" /></div>
+      <div style="display:flex;gap:6px;margin-bottom:6px;">
+        <input class="ex-name" required value="${esc(ex?.name || "")}" placeholder="Упражнение (Отжимания, Тяга резинки...)" />
+        <button type="button" class="btn btn-xs btn-danger" onclick="this.closest('.ex-row').remove()">✕</button>
+      </div>
       <div class="form-row-3">
-        <input class="ex-sets" type="number" min="1" value="3" placeholder="Подходы" />
-        <input class="ex-reps" type="number" min="1" value="12" placeholder="Повторы" />
-        <input class="ex-load" placeholder="Вес / резинка" />
+        <input class="ex-sets" type="number" min="1" value="${ex?.sets ?? 3}" placeholder="Подходы" />
+        <input class="ex-reps" type="number" min="1" value="${ex?.reps ?? 15}" placeholder="Повторы" />
+        <input class="ex-load" value="${esc(ex?.load || "")}" placeholder="Вес / резинка" />
       </div>
     `;
     wrap.appendChild(div);
@@ -1982,7 +2804,7 @@
 
   window.saveWorkout = function(e) {
     e.preventDefault();
-    const exercises = [...document.querySelectorAll(".ex-row")].map(r => ({
+    const exercises = [...document.querySelectorAll("#w-ex-list .ex-row")].map(r => ({
       name: r.querySelector(".ex-name").value.trim(),
       sets: Number(r.querySelector(".ex-sets").value) || 1,
       reps: Number(r.querySelector(".ex-reps").value) || 1,
@@ -1993,13 +2815,54 @@
       id: uid(),
       title: document.getElementById("w-title").value.trim(),
       date: document.getElementById("w-date").value,
-      exercises
+      exercises,
+      updatedAt: Date.now()
     });
     selectedExercise = exercises[0].name;
     closeModal();
     saveState();
   };
-  window.deleteWorkout = (id) => { state.workouts = state.workouts.filter(w => w.id !== id); saveState(); };
+  window.deleteWorkout = (id) => { markDeleted(id); state.workouts = state.workouts.filter(w => w.id !== id); saveState(); };
+
+  window.openTemplateModal = function(editId = null) {
+    const tpl = editId ? (state.workoutTemplates || []).find(t => t.id === editId) : null;
+    openModal(`
+      <div class="modal-header">
+        <h3 class="modal-title">${tpl ? "Редактировать шаблон" : "Новый шаблон тренировки"}</h3>
+        <button class="modal-close" onclick="closeModal()">×</button>
+      </div>
+      <form onsubmit="saveTemplate(event, '${editId || ""}')">
+        <div class="field"><label>Название шаблона</label><input id="tpl-title" required value="${esc(tpl?.title || "")}" placeholder="Например: День А — Верх тела" /></div>
+        <div id="tpl-ex-list" class="stack" style="gap:8px;margin-bottom:10px;"></div>
+        <button type="button" class="btn btn-sm" style="margin-bottom:12px;" onclick="addExRow(null, 'tpl-ex-list')">+ Добавить упражнение</button>
+        <button class="btn btn-primary" style="width:100%;">Сохранить шаблон</button>
+      </form>
+    `);
+    if (tpl && tpl.exercises.length) tpl.exercises.forEach(ex => addExRow(ex, "tpl-ex-list"));
+    else addExRow(null, "tpl-ex-list");
+  };
+  window.saveTemplate = function(e, editId) {
+    e.preventDefault();
+    if (!Array.isArray(state.workoutTemplates)) state.workoutTemplates = [];
+    const exercises = [...document.querySelectorAll("#tpl-ex-list .ex-row")].map(r => ({
+      name: r.querySelector(".ex-name").value.trim(),
+      sets: Number(r.querySelector(".ex-sets").value) || 1,
+      reps: Number(r.querySelector(".ex-reps").value) || 1,
+      load: r.querySelector(".ex-load").value.trim()
+    })).filter(x => x.name);
+    if (!exercises.length) return;
+    const obj = { id: editId || uid(), title: document.getElementById("tpl-title").value.trim(), exercises, updatedAt: Date.now() };
+    if (editId) state.workoutTemplates = state.workoutTemplates.map(t => t.id === editId ? obj : t);
+    else state.workoutTemplates.push(obj);
+    closeModal();
+    saveState();
+  };
+  window.deleteTemplate = (id) => {
+    if (!confirm("Удалить шаблон?")) return;
+    markDeleted(id);
+    state.workoutTemplates = (state.workoutTemplates || []).filter(t => t.id !== id);
+    saveState();
+  };
 
   window.openBodyModal = function() {
     openModal(`
@@ -2027,12 +2890,13 @@
       date: document.getElementById("bm-date").value,
       weight: Number(document.getElementById("bm-weight").value),
       fat: Number(document.getElementById("bm-fat").value) || null,
-      muscle: Number(document.getElementById("bm-muscle").value) || null
+      muscle: Number(document.getElementById("bm-muscle").value) || null,
+      updatedAt: Date.now()
     });
     closeModal();
     saveState();
   };
-  window.deleteBodyMetric = (id) => { state.bodyMetrics = state.bodyMetrics.filter(m => m.id !== id); saveState(); };
+  window.deleteBodyMetric = (id) => { markDeleted(id); state.bodyMetrics = state.bodyMetrics.filter(m => m.id !== id); saveState(); };
 
   // --- Sleep modals & tooltips ---
   window.setSleepMonth = (m) => { sleepMonth = m; render(); };
@@ -2040,12 +2904,19 @@
     const tip = document.getElementById("sleep-tooltip");
     tip.textContent = text;
     tip.style.display = "block";
-    tip.style.left = Math.min(window.innerWidth - 260, ev.clientX + 12) + "px";
-    tip.style.top = Math.max(10, ev.clientY - 40) + "px";
+    tip.style.left = Math.min(window.innerWidth - 290, ev.clientX + 12) + "px";
+    tip.style.top = Math.max(10, ev.clientY - 44) + "px";
   };
   window.hideSleepTip = () => { document.getElementById("sleep-tooltip").style.display = "none"; };
 
+  let tempSleepQuality = 4;
+  window.selectSleepQuality = function(q) {
+    tempSleepQuality = q;
+    document.querySelectorAll("#sleep-qual-row .rating-btn").forEach(b => b.classList.toggle("active", Number(b.dataset.q) === q));
+  };
+
   window.openSleepModal = function() {
+    tempSleepQuality = 4;
     openModal(`
       <div class="modal-header">
         <h3 class="modal-title">Запись сна</h3>
@@ -2057,6 +2928,18 @@
           <div class="field"><label>Во сколько лёг (отбой)</label><input id="s-bed" type="time" value="23:30" required /></div>
           <div class="field"><label>Во сколько встал (подъём)</label><input id="s-wake" type="time" value="07:30" required /></div>
         </div>
+        <div class="field">
+          <label>Оценка качества сна (1–5)</label>
+          <div class="rating-row" id="sleep-qual-row">
+            ${[1,2,3,4,5].map(q => `<button type="button" class="rating-btn ${q === 4 ? "active" : ""}" data-q="${q}" onclick="selectSleepQuality(${q})">⭐ ${q}</button>`).join("")}
+          </div>
+        </div>
+        <div class="field">
+          <label>Теги (необязательно)</label>
+          <div class="tag-pills" id="sleep-tags-box">
+            ${SLEEP_TAGS.map(tg => `<button type="button" class="tag-pill" data-tag="${esc(tg)}" onclick="this.classList.toggle('selected')">${esc(tg)}</button>`).join("")}
+          </div>
+        </div>
         <button class="btn btn-primary" style="width:100%;">Сохранить сон</button>
       </form>
     `);
@@ -2064,18 +2947,23 @@
   window.saveSleep = function(e) {
     e.preventDefault();
     const date = document.getElementById("s-date").value;
+    const tags = [...document.querySelectorAll("#sleep-tags-box .tag-pill.selected")].map(b => b.dataset.tag);
+    state.sleepLogs.filter(l => l.date === date).forEach(l => markDeleted(l.id));
     state.sleepLogs = state.sleepLogs.filter(l => l.date !== date);
     state.sleepLogs.push({
       id: uid(),
       date,
       bedtime: document.getElementById("s-bed").value,
-      waketime: document.getElementById("s-wake").value
+      waketime: document.getElementById("s-wake").value,
+      quality: tempSleepQuality,
+      tags,
+      updatedAt: Date.now()
     });
     sleepMonth = date.slice(0, 7);
     closeModal();
     saveState();
   };
-  window.deleteSleep = (id) => { state.sleepLogs = state.sleepLogs.filter(s => s.id !== id); saveState(); };
+  window.deleteSleep = (id) => { markDeleted(id); state.sleepLogs = state.sleepLogs.filter(s => s.id !== id); saveState(); };
 
   // --- Cloud Sync & Backup Modals ---
   window.openSyncModal = function() {
@@ -2083,18 +2971,18 @@
     const code = localStorage.getItem(SYNC_CODE_KEY) || "";
     openModal(`
       <div class="modal-header">
-        <h3 class="modal-title">☁️ Облачная синхронизация (ПК ↔ Телефон)</h3>
+        <h3 class="modal-title">☁️ Облачная синхронизация (Smart Merge)</h3>
         <button class="modal-close" onclick="closeModal()">×</button>
       </div>
       ${configured ? `
         <p style="margin-top:0;color:var(--text-muted);font-size:13px;">
-          Придумай любой секретный код профиля (латиница и цифры) и введи <b>одинаковый код</b> на ПК и на телефоне. Данные будут синхронизироваться автоматически в реальном времени.
+          Введи <b>одинаковый код профиля</b> на ПК и на телефоне. Включено <b>умное слияние</b>: правки, сделанные в оффлайне на разных устройствах, объединяются по записям и датам без потери данных.
         </p>
-        ${syncErrorMsg ? `<div class="alert-banner" style="background:var(--red-soft);border-color:var(--red);font-size:12.5px;">Ошибка: ${esc(syncErrorMsg)}</div>` : ""}
+        ${syncErrorMsg ? `<div class="alert-banner urgent" style="font-size:12.5px;">Ошибка: ${esc(syncErrorMsg)}</div>` : ""}
         <form onsubmit="applySyncCode(event)">
           <div class="field">
             <label>Секретный код профиля</label>
-            <input id="sync-code-input" value="${esc(code)}" placeholder="Например: alex-lifeos-2026" required />
+            <input id="sync-code-input" value="${esc(code)}" placeholder="Например: lifeos-2026" required />
           </div>
           <div style="display:flex;gap:8px;">
             <button class="btn btn-primary" style="flex:1;">Подключить облако</button>
@@ -2106,15 +2994,11 @@
           <div><b>Firebase ещё не подключён.</b> Сейчас данные сохраняются только в этом браузере.</div>
         </div>
         <p style="font-size:13px;color:var(--text-muted);line-height:1.5;">
-          Чтобы включить синхронизацию между ПК и телефоном:<br/>
-          1. Создай бесплатный проект в <b>Firebase Console</b>.<br/>
-          2. Включи <b>Firestore Database</b> и <b>Authentication → Anonymous</b>.<br/>
-          3. Открой файл <code>index.html</code> в блокноте/редакторе, найди блок <code>FIREBASE_CONFIG</code> в самом верху скрипта и вставь туда свои ключи.
+          Открой <code>index.html</code>, найди блок <code>const FIREBASE_CONFIG = { ... }</code> в начале скрипта и вставь свои ключи из Firebase Console.
         </p>
       `}
     `);
   };
-
   window.applySyncCode = function(e) {
     e.preventDefault();
     const code = document.getElementById("sync-code-input").value.trim();
@@ -2123,7 +3007,6 @@
     closeModal();
     initFirebaseSync();
   };
-
   window.disconnectSync = function() {
     localStorage.removeItem(SYNC_CODE_KEY);
     if (fbUnsub) { fbUnsub(); fbUnsub = null; }
@@ -2150,7 +3033,6 @@
       </div>
     `);
   };
-
   window.exportJSON = function() {
     const blob = new Blob([JSON.stringify(state, null, 2)], { type: "application/json" });
     const a = document.createElement("a");
@@ -2158,7 +3040,6 @@
     a.download = `lifeos-backup-${todayISO()}.json`;
     a.click();
   };
-
   window.importJSON = function(e) {
     const file = e.target.files[0];
     if (!file) return;
@@ -2167,7 +3048,7 @@
       try {
         const parsed = JSON.parse(reader.result);
         if (!parsed.settings || !Array.isArray(parsed.accounts)) throw new Error("Неверный формат файла");
-        state = parsed;
+        state = normalizeState(parsed);
         closeModal();
         saveState();
         alert("Данные успешно восстановлены!");
@@ -2177,14 +3058,13 @@
     };
     reader.readAsText(file);
   };
-
   window.resetDemoData = function() {
     if (!confirm("Очистить все записи и начать с чистого листа?")) return;
     state = {
-      updatedAt: Date.now(),
+      updatedAt: Date.now(), settingsUpdatedAt: Date.now(), deletedIds: {},
       settings: state.settings,
-      accounts: [], transactions: [], goals: [], recurring: [],
-      habits: [], workouts: [], bodyMetrics: [], sleepLogs: []
+      accounts: [], transactions: [], goals: [], recurring: [], debts: [],
+      habits: [], dailyCheckins: {}, workouts: [], workoutTemplates: [], bodyMetrics: [], sleepLogs: []
     };
     closeModal();
     saveState();
@@ -2193,7 +3073,7 @@
   // Start app
   render();
   updateSyncUI();
-  checkDepositNotifications();
+  checkBrowserNotifications();
   initFirebaseSync();
 </script>
 </body>
