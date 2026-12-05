@@ -423,6 +423,43 @@
       display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap;
     }
 
+    /* Quick expenses & Category chips */
+    .chip-row { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+    .cat-chip {
+      padding: 4px 10px; border-radius: 999px; font-size: 11.5px; font-weight: 500;
+      border: 1px solid var(--border); background: var(--bg-hover); color: var(--text-muted);
+      cursor: pointer; transition: all 0.12s;
+    }
+    .cat-chip:hover { border-color: var(--accent); color: var(--text); }
+    .quick-exp-bar {
+      display: flex; flex-wrap: wrap; gap: 8px; align-items: center;
+    }
+    .quick-exp-chip {
+      display: inline-flex; align-items: center; gap: 6px;
+      padding: 6px 10px; border-radius: 999px;
+      background: var(--bg); border: 1px solid var(--border);
+      color: var(--text); font-size: 12.5px; font-weight: 500;
+      cursor: pointer; transition: border-color 0.15s, background 0.15s;
+    }
+    .quick-exp-chip:hover { border-color: var(--accent); background: var(--accent-soft); }
+    .quick-exp-del {
+      background: transparent; border: none; color: var(--text-muted);
+      font-size: 12px; cursor: pointer; padding: 0 2px; line-height: 1;
+    }
+    .quick-exp-del:hover { color: var(--red); }
+
+    /* Tasks */
+    .task-done-text { text-decoration: line-through; color: var(--text-muted); }
+
+    /* Accent swatches */
+    .swatch-row { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 8px; }
+    .swatch-btn {
+      width: 34px; height: 34px; border-radius: 50%; border: 2px solid transparent;
+      cursor: pointer; transition: transform 0.15s; display: grid; place-items: center; color: #fff; font-size: 14px;
+    }
+    .swatch-btn:hover { transform: scale(1.1); }
+    .swatch-btn.active { border-color: var(--text); box-shadow: 0 0 0 2px var(--bg-elev); }
+
     .text-green { color: var(--green); }
     .text-red { color: var(--red); }
     .text-muted { color: var(--text-muted); }
@@ -453,7 +490,7 @@
       <span id="mobile-sync-label">Синхр.</span>
     </button>
     <button class="btn btn-sm" id="mobile-privacy-btn" onclick="togglePrivacy()" title="Скрыть/показать суммы">👁</button>
-    <button class="btn btn-sm" onclick="toggleTheme()" title="Сменить тему">🌓</button>
+    <button class="btn btn-sm" onclick="openAppearanceModal()" title="Внешний вид">🎨</button>
     <button class="btn btn-sm" onclick="openBackupModal()" title="Бэкап">💾</button>
   </div>
 </div>
@@ -479,7 +516,7 @@
       </button>
       <div class="sidebar-actions">
         <button class="icon-btn" id="desktop-privacy-btn" onclick="togglePrivacy()" title="Скрыть суммы">👁</button>
-        <button class="icon-btn" onclick="toggleTheme()" title="Сменить тему">🌓</button>
+        <button class="icon-btn" onclick="openAppearanceModal()" title="Внешний вид">🎨</button>
         <button class="icon-btn" onclick="openBackupModal()" title="Бэкап">💾</button>
       </div>
     </div>
@@ -547,6 +584,17 @@
   const SYNC_CODE_KEY = "lifeos_sync_code";
   const THEME_KEY = "lifeos_theme";
   const PRIVACY_KEY = "lifeos_privacy";
+  const ACCENT_KEY = "lifeos_accent";
+
+  const ACCENT_PRESETS = {
+    indigo:  { name: "Индиго",     color: "#6366f1", soft: "rgba(99, 102, 241, 0.16)" },
+    crimson: { name: "Бордовый",   color: "#e11d48", soft: "rgba(225, 29, 72, 0.16)" },
+    emerald: { name: "Изумрудный", color: "#10b981", soft: "rgba(16, 185, 129, 0.16)" },
+    cyan:    { name: "Циан",       color: "#06b6d4", soft: "rgba(6, 182, 212, 0.16)" },
+    amber:   { name: "Янтарный",   color: "#f59e0b", soft: "rgba(245, 158, 11, 0.16)" },
+    violet:  { name: "Фиолетовый", color: "#8b5cf6", soft: "rgba(139, 92, 246, 0.16)" }
+  };
+  const DEFAULT_CATEGORIES = ["Продукты", "Транспорт", "Кафе", "Связь", "Здоровье", "Развлечения", "Дом", "Зарплата"];
 
   const CURRENCIES = {
     RUB: { symbol: "₽", name: "Российский рубль" },
@@ -590,6 +638,8 @@
         ratesToRUB: { RUB: 1, KZT: 0.19, USD: 92, EUR: 100 }
       },
       budgets: [],
+      quickExpenses: [],
+      tasks: [],
       accounts: [],
       transactions: [],
       goals: [],
@@ -619,6 +669,8 @@
         ratesToRUB: { RUB: 1, KZT: 0.19, USD: 92, EUR: 100 }
       },
       budgets: [],
+      quickExpenses: [],
+      tasks: [],
       accounts: [
         { id: "acc1", name: "Основная карта", type: "account", currency: "RUB", balance: 45000, updatedAt: now, _demo: true },
         { id: "acc2", name: "Накопительный вклад", type: "deposit", currency: "RUB", balance: 150000, rate: 18, endDate: offsetISO(5), updatedAt: now, _demo: true }
@@ -667,7 +719,7 @@
   function stripDemoData(raw) {
     const s = normalizeState(JSON.parse(JSON.stringify(raw)));
     s.isDemo = false;
-    ["accounts", "transactions", "goals", "recurring", "debts", "budgets", "habits", "workouts", "workoutTemplates", "bodyMetrics", "sleepLogs"].forEach(k => {
+    ["accounts", "transactions", "goals", "recurring", "debts", "budgets", "quickExpenses", "tasks", "habits", "workouts", "workoutTemplates", "bodyMetrics", "sleepLogs"].forEach(k => {
       s[k] = (s[k] || []).filter(item => !item._demo);
     });
     return s;
@@ -679,7 +731,7 @@
     if (!s.deletedIds || typeof s.deletedIds !== "object") s.deletedIds = {};
     if (!s.settingsUpdatedAt) s.settingsUpdatedAt = fallbackTs;
     if (!s.dailyCheckins || typeof s.dailyCheckins !== "object") s.dailyCheckins = {};
-    ["accounts", "transactions", "goals", "recurring", "debts", "budgets", "habits", "workouts", "workoutTemplates", "bodyMetrics", "sleepLogs"].forEach(k => {
+    ["accounts", "transactions", "goals", "recurring", "debts", "budgets", "quickExpenses", "tasks", "habits", "workouts", "workoutTemplates", "bodyMetrics", "sleepLogs"].forEach(k => {
       if (!Array.isArray(s[k])) s[k] = [];
       s[k].forEach(item => {
         if (!item.updatedAt) item.updatedAt = fallbackTs;
@@ -781,6 +833,8 @@
       recurring: mergeArrayById(local.recurring, remote.recurring, deletedIds),
       debts: mergeArrayById(local.debts, remote.debts, deletedIds),
       budgets: mergeArrayById(local.budgets, remote.budgets, deletedIds),
+      quickExpenses: mergeArrayById(local.quickExpenses, remote.quickExpenses, deletedIds),
+      tasks: mergeArrayById(local.tasks, remote.tasks, deletedIds),
       habits: mergeArrayById(local.habits, remote.habits, deletedIds, mergeHabit),
       dailyCheckins,
       workouts: mergeArrayById(local.workouts, remote.workouts, deletedIds),
@@ -808,6 +862,7 @@
   let insightsMonth = todayISO().slice(0, 7);
   let insightsScope = "all"; // all | month
   let pendingCloudSync = false;
+  let showArchivedAccounts = false;
 
   // History filters
   let historyFilter = { month: "all", type: "all", accountId: "all", query: "" };
@@ -1054,13 +1109,22 @@
     return Math.round((target - now) / 86400000);
   }
 
+  function isRecurringPaidThisMonth(r) {
+    const curMonth = todayISO().slice(0, 7);
+    if (r.lastPaidMonth === curMonth) return true;
+    return state.transactions.some(tx =>
+      tx.date.startsWith(curMonth) &&
+      (tx.recurringId === r.id || (tx.type === r.type && (tx.note || "").toLowerCase() === (r.name || "").toLowerCase()))
+    );
+  }
+
   function getUpcomingAlerts() {
     const alerts = [];
     const now = new Date();
     now.setHours(0, 0, 0, 0);
 
     // 1. Вклады (<= 7 дней)
-    state.accounts.filter(a => a.type === "deposit" && a.endDate).forEach(a => {
+    getActiveAccounts().filter(a => a.type === "deposit" && a.endDate).forEach(a => {
       const end = new Date(a.endDate + "T00:00:00");
       const diff = Math.ceil((end - now) / 86400000);
       if (diff <= 7) {
@@ -1076,7 +1140,7 @@
 
     // 2. Регулярные платежи (сегодня или завтра — за 1 день!)
     (state.recurring || []).forEach(r => {
-      if (!r.dayOfMonth) return;
+      if (!r.dayOfMonth || isRecurringPaidThisMonth(r)) return;
       const diff = daysUntilDayOfMonth(Number(r.dayOfMonth));
       if (diff <= 1) {
         alerts.push({
@@ -1192,22 +1256,40 @@
     return `${h}ч ${String(m).padStart(2, "0")}м`;
   }
 
+  function getActiveAccounts() {
+    return (state.accounts || []).filter(a => !a.archived);
+  }
+
   function getTotalsInBase() {
     const base = state.settings.baseCurrency;
-    const assets = state.accounts.reduce((s, a) => s + convertAmount(a.balance, a.currency, base), 0);
+    const assets = getActiveAccounts().reduce((s, a) => s + convertAmount(a.balance, a.currency, base), 0);
     const debts = (state.debts || []).reduce((s, d) => s + convertAmount(Math.max(0, (Number(d.totalAmount) || 0) - (Number(d.paidAmount) || 0)), d.currency, base), 0);
     return { base, assets, debts, netWorth: assets - debts };
   }
 
   function getDefaultAccountId() {
+    const active = getActiveAccounts();
     const defId = state.settings && state.settings.defaultAccountId;
-    if (defId && state.accounts.some(a => a.id === defId)) return defId;
-    return state.accounts.length ? state.accounts[0].id : "";
+    if (defId && active.some(a => a.id === defId)) return defId;
+    return active.length ? active[0].id : "";
   }
 
-  function getOrderedAccounts() {
+  function getOrderedAccounts(includeArchived = false) {
     const defId = getDefaultAccountId();
-    return [...state.accounts].sort((a, b) => (a.id === defId ? -1 : b.id === defId ? 1 : 0));
+    const list = includeArchived ? [...state.accounts] : getActiveAccounts();
+    return list.sort((a, b) => (a.id === defId ? -1 : b.id === defId ? 1 : 0));
+  }
+
+  function getOrderedTransactions() {
+    return state.transactions
+      .map((tx, idx) => ({ tx, idx }))
+      .sort((a, b) => {
+        const ta = a.tx.createdAt || 0;
+        const tb = b.tx.createdAt || 0;
+        if (ta !== tb) return tb - ta;
+        return b.idx - a.idx;
+      })
+      .map(x => x.tx);
   }
 
   function getFreeMoneyStats() {
@@ -1220,7 +1302,7 @@
     const curMonth = todayISO().slice(0, 7);
     const monthTx = state.transactions.filter(t => t.date.startsWith(curMonth) && t.type === "expense");
 
-    const liquidAssets = state.accounts
+    const liquidAssets = getActiveAccounts()
       .filter(a => a.type !== "deposit")
       .reduce((s, a) => s + convertAmount(a.balance, a.currency, base), 0);
 
@@ -1228,9 +1310,8 @@
 
     // Оставшиеся регулярные расходы в этом месяце
     (state.recurring || []).forEach(r => {
-      if (r.type !== "expense") return;
-      const alreadyPaid = monthTx.some(tx => (tx.note || "").toLowerCase() === (r.name || "").toLowerCase());
-      if (!alreadyPaid && Number(r.dayOfMonth) >= todayDay) {
+      if (r.type !== "expense" || isRecurringPaidThisMonth(r)) return;
+      if (Number(r.dayOfMonth) >= todayDay) {
         remainingMandatory += convertAmount(r.amount, r.currency, base);
       }
     });
@@ -1322,12 +1403,9 @@
 
       <div class="grid-4" style="margin-bottom:16px;">
         <div class="card">
-          <div class="kpi-label">Чистый капитал</div>
-          <div class="kpi-value ${netWorth < 0 ? "text-red" : ""}">${fmtMoney(netWorth, base)}</div>
-          <div class="kpi-sub">
-            Активы: ${fmtMoney(assets, base)}
-            ${debts > 0 ? `<br/><span class="text-red">Долги: −${fmtMoney(debts, base)}</span>` : ""}
-          </div>
+          <div class="kpi-label">Деньги на счетах</div>
+          <div class="kpi-value">${fmtMoney(assets, base)}</div>
+          <div class="kpi-sub">Активных счетов и вкладов: ${getActiveAccounts().length}</div>
         </div>
         <div class="card">
           <div class="kpi-label">Свободно на день</div>
@@ -1353,6 +1431,28 @@
             ${lastSleep ? `${lastSleep.bedtime} → ${lastSleep.waketime}${lastSleep.quality ? ` • ⭐ ${lastSleep.quality}/5` : ""}` : "Нет записей"}
           </div>
         </div>
+      </div>
+
+      <div class="card" style="margin-bottom:16px;">
+        <div class="card-header">
+          <h2 class="card-title">✅ Задачи на сегодня</h2>
+          ${(state.tasks || []).some(tk => tk.done) ? `<button class="btn btn-xs" onclick="clearDoneTasks()">Очистить выполненные</button>` : ""}
+        </div>
+        <div style="display:flex;gap:8px;margin-bottom:10px;">
+          <input id="new-task-input" placeholder="Добавить задачу (например: купить продукты, позвонить...)" onkeydown="if(event.key==='Enter'){addTask();}" />
+          <button class="btn btn-primary" onclick="addTask()">+</button>
+        </div>
+        ${(state.tasks || []).length ? [...state.tasks]
+          .sort((a, b) => Number(a.done) - Number(b.done) || (b.updatedAt || 0) - (a.updatedAt || 0))
+          .map(tk => `
+            <div class="list-item" style="padding:8px 0;">
+              <div style="display:flex;align-items:center;gap:10px;min-width:0;">
+                <button class="habit-check ${tk.done ? "done" : ""}" style="width:26px;height:26px;border-radius:7px;font-size:13px;" onclick="toggleTask('${tk.id}')">✓</button>
+                <span class="${tk.done ? "task-done-text" : ""}" style="word-break:break-word;">${esc(tk.text)}</span>
+              </div>
+              <button class="btn btn-xs btn-danger" onclick="deleteTask('${tk.id}')" title="Удалить">✕</button>
+            </div>
+          `).join("") : `<div class="text-muted" style="font-size:12.5px;padding:4px 0;">Задач пока нет — добавь пару дел на день</div>`}
       </div>
 
       <div class="grid-2">
@@ -1401,7 +1501,7 @@
       <div class="list-item">
         <div style="min-width:0;">
           <div style="font-weight:600;">${esc(tx.category || (tx.type === "transfer" ? "Перевод" : "Операция"))}</div>
-          <div class="text-muted" style="font-size:12px;">${tx.date} • ${acc ? esc(acc.name) : "Счёт удалён"}${tx.note ? ` • ${esc(tx.note)}` : ""}</div>
+          <div class="text-muted" style="font-size:12px;">${tx.date} • ${acc ? esc(acc.name) + (acc.archived ? " (архив)" : "") : "Счёт удалён"}${tx.note ? ` • ${esc(tx.note)}` : ""}</div>
         </div>
         <div style="display:flex;align-items:center;gap:6px;flex-shrink:0;">
           <div style="text-align:right;">
@@ -1441,11 +1541,32 @@
           </div>
         </div>
 
+        <div class="card" style="margin-bottom:16px;">
+          <div class="card-header" style="margin-bottom:8px;">
+            <h2 class="card-title">⚡ Быстрые траты (в 1 клик с основного счёта)</h2>
+            <button class="btn btn-xs btn-primary" onclick="openQuickExpenseModal()">+ Шаблон траты</button>
+          </div>
+          ${(state.quickExpenses || []).length ? `
+            <div class="quick-exp-bar">
+              ${state.quickExpenses.map(qe => `
+                <div class="quick-exp-chip" onclick="runQuickExpense('${qe.id}')" title="Нажми, чтобы сразу списать ${fmtMoney(qe.amount, qe.currency)}">
+                  <span>${esc(qe.emoji || "⚡")} ${esc(qe.name)}</span>
+                  <b class="text-red">−${fmtMoney(qe.amount, qe.currency)}</b>
+                  <button type="button" class="quick-exp-del" onclick="event.stopPropagation();deleteQuickExpense('${qe.id}')" title="Удалить шаблон">✕</button>
+                </div>
+              `).join("")}
+            </div>
+          ` : `<div class="text-muted" style="font-size:12.5px;">Добавь частые траты (например, Кофе 250 ₽, Проезд) — они будут списываться в один клик.</div>`}
+        </div>
+
         <div class="grid-2" style="margin-bottom:16px;">
           <div class="card">
             <div class="card-header">
               <h2 class="card-title">Счета и вклады</h2>
-              <button class="btn btn-sm btn-primary" onclick="openAccountModal()">+ Счёт / Вклад</button>
+              <div style="display:flex;gap:6px;align-items:center;">
+                ${state.accounts.some(a => a.archived) ? `<button class="btn btn-xs" onclick="toggleArchivedAccounts()">📦 Архив (${state.accounts.filter(a => a.archived).length})</button>` : ""}
+                <button class="btn btn-sm btn-primary" onclick="openAccountModal()">+ Счёт / Вклад</button>
+              </div>
             </div>
             ${state.accounts.length ? getOrderedAccounts().map(a => {
               const isDep = a.type === "deposit";
@@ -1466,12 +1587,30 @@
                       ${a.currency !== base ? `<div class="text-muted" style="font-size:11.5px;">≈ ${fmtMoney(convertAmount(a.balance, a.currency, base), base)}</div>` : ""}
                     </div>
                     <button class="btn btn-xs" onclick="setDefaultAccount('${a.id}')" title="${isDef ? "Основной счёт" : "Сделать основным"}" style="${isDef ? "color:var(--amber);border-color:var(--amber);" : ""}">${isDef ? "★" : "☆"}</button>
+                    <button class="btn btn-xs" onclick="toggleArchiveAccount('${a.id}')" title="В архив (история сохранится)">📦</button>
                     <button class="btn btn-xs" onclick="openAccountModal('${a.id}')">✎</button>
                     <button class="btn btn-xs btn-danger" onclick="deleteAccount('${a.id}')">✕</button>
                   </div>
                 </div>
               `;
             }).join("") : `<div class="empty-state">Добавьте первый счёт или вклад</div>`}
+            ${showArchivedAccounts && state.accounts.some(a => a.archived) ? `
+              <div style="margin-top:14px;padding-top:12px;border-top:1px dashed var(--border);">
+                <div class="kpi-label" style="margin-bottom:8px;">📦 Архивные счета и закрытые вклады (не участвуют в балансе)</div>
+                ${state.accounts.filter(a => a.archived).map(a => `
+                  <div class="list-item" style="opacity:0.65;">
+                    <div>
+                      <div style="font-weight:600;">${a.type === "deposit" ? "🏦" : "💳"} ${esc(a.name)}</div>
+                      <div class="text-muted" style="font-size:12px;">Архив • ${fmtMoney(a.balance, a.currency)}</div>
+                    </div>
+                    <div style="display:flex;gap:5px;">
+                      <button class="btn btn-xs" onclick="toggleArchiveAccount('${a.id}')" title="Вернуть из архива">↩ Вернуть</button>
+                      <button class="btn btn-xs btn-danger" onclick="deleteAccount('${a.id}')" title="Удалить навсегда">✕</button>
+                    </div>
+                  </div>
+                `).join("")}
+              </div>
+            ` : ""}
           </div>
 
           <div class="card">
@@ -1482,7 +1621,7 @@
                 <button class="btn btn-sm btn-primary" onclick="openTxModal()">+ Операция</button>
               </div>
             </div>
-            ${state.transactions.length ? [...state.transactions].sort((a,b) => b.date.localeCompare(a.date)).slice(0, 10).map(renderTxItem).join("") : `<div class="empty-state">Операций пока нет</div>`}
+            ${state.transactions.length ? getOrderedTransactions().slice(0, 10).map(renderTxItem).join("") : `<div class="empty-state">Операций пока нет</div>`}
           </div>
         </div>
       `;
@@ -1531,17 +1670,23 @@
           ${state.recurring.length ? state.recurring.map(r => {
             const acc = state.accounts.find(a => a.id === r.accountId);
             const daysLeft = daysUntilDayOfMonth(Number(r.dayOfMonth));
+            const isPaid = isRecurringPaidThisMonth(r);
             return `
-              <div class="list-item">
+              <div class="list-item" style="${isPaid ? "background:var(--green-soft);margin:0 -10px;padding:11px 10px;border-radius:10px;border-bottom-color:transparent;" : ""}">
                 <div>
-                  <strong>${esc(r.name)}</strong>
-                  <div class="text-muted" style="font-size:12px;">${r.dayOfMonth}-го числа (через ${daysLeft} дн.) • ${esc(r.category)} • ${acc ? esc(acc.name) : "—"}</div>
+                  <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                    <strong>${esc(r.name)}</strong>
+                    ${isPaid ? `<span class="badge badge-green">✓ Проведён в этом месяце</span>` : ""}
+                  </div>
+                  <div class="text-muted" style="font-size:12px;">${r.dayOfMonth}-го числа${isPaid ? "" : ` (через ${daysLeft} дн.)`} • ${esc(r.category)} • ${acc ? esc(acc.name) : "—"}</div>
                 </div>
                 <div style="display:flex;align-items:center;gap:8px;">
                   <span class="${r.type === "income" ? "text-green" : "text-red"}" style="font-weight:700;">
                     ${r.type === "income" ? "+" : "−"}${fmtMoney(r.amount, r.currency)}
                   </span>
-                  <button class="btn btn-xs btn-primary" onclick="runRecurring('${r.id}')">Провести</button>
+                  ${isPaid
+                    ? `<button class="btn btn-xs btn-green" disabled style="opacity:1;cursor:default;">✓ Проведён</button>`
+                    : `<button class="btn btn-xs btn-primary" onclick="runRecurring('${r.id}')">Провести</button>`}
                   <button class="btn btn-xs btn-danger" onclick="deleteRecurring('${r.id}')">✕</button>
                 </div>
               </div>
@@ -1651,15 +1796,14 @@
     const monthsSet = [...new Set(state.transactions.map(t => t.date.slice(0, 7)))].sort().reverse();
     const q = historyFilter.query.trim().toLowerCase();
 
-    const filtered = [...state.transactions]
+    const filtered = getOrderedTransactions()
       .filter(tx => {
         if (historyFilter.month !== "all" && !tx.date.startsWith(historyFilter.month)) return false;
         if (historyFilter.type !== "all" && tx.type !== historyFilter.type) return false;
         if (historyFilter.accountId !== "all" && tx.accountId !== historyFilter.accountId) return false;
         if (q && !(tx.category || "").toLowerCase().includes(q) && !(tx.note || "").toLowerCase().includes(q)) return false;
         return true;
-      })
-      .sort((a, b) => b.date.localeCompare(a.date) || (b.updatedAt || 0) - (a.updatedAt || 0));
+      });
 
     const sumInc = filtered.filter(t => t.type === "income").reduce((s, t) => s + convertAmount(t.amount, t.currency, base), 0);
     const sumExp = filtered.filter(t => t.type === "expense").reduce((s, t) => s + convertAmount(t.amount, t.currency, base), 0);
@@ -2176,10 +2320,28 @@
     const allExNames = [...new Set(state.workouts.flatMap(w => w.exercises.map(e => e.name)))];
     if (!selectedExercise && allExNames.length) selectedExercise = allExNames[0];
 
+    const targetW = state.settings && state.settings.targetWeight ? Number(state.settings.targetWeight) : null;
     const weightSvg = renderLineChart(
       sortedMetrics.map(m => ({ label: m.date.slice(5), value: Number(m.weight), tip: `${m.date}: ${m.weight} кг${m.fat ? `, жир ${m.fat}%` : ""}` })),
-      "var(--cyan)", "кг"
+      "var(--cyan)", "кг", targetW
     );
+
+    // Compute Personal Records (PR) chronologically by exercise volume (sets * reps)
+    const prMap = {};
+    const prKeys = new Set();
+    [...state.workouts].sort((a, b) => a.date.localeCompare(b.date) || (a.updatedAt || 0) - (b.updatedAt || 0)).forEach(w => {
+      (w.exercises || []).forEach((e, idx) => {
+        const key = (e.name || "").trim().toLowerCase();
+        if (!key) return;
+        const vol = (Number(e.sets) || 1) * (Number(e.reps) || 1);
+        if (prMap[key] !== undefined && vol > prMap[key]) {
+          prKeys.add(`${w.id}:${idx}`);
+        }
+        if (prMap[key] === undefined || vol > prMap[key]) {
+          prMap[key] = vol;
+        }
+      });
+    });
 
     const exPoints = [];
     [...state.workouts].sort((a, b) => a.date.localeCompare(b.date)).forEach(w => {
@@ -2231,7 +2393,10 @@
 
       <div class="grid-2" style="margin-bottom:16px;">
         <div class="card">
-          <div class="card-header"><h2 class="card-title">⚖️ Динамика веса</h2></div>
+          <div class="card-header">
+            <h2 class="card-title">⚖️ Динамика веса</h2>
+            <button class="btn btn-xs" onclick="setTargetWeightPrompt()">🎯 ${targetW ? `Цель: ${targetW} кг` : "Задать цель"}</button>
+          </div>
           ${sortedMetrics.length ? weightSvg : `<div class="empty-state">Добавьте хотя бы один замер веса</div>`}
         </div>
         <div class="card">
@@ -2253,7 +2418,7 @@
               <div>
                 <div style="font-weight:600;">${esc(w.title)} <span class="text-muted" style="font-weight:400;">(${w.date})</span></div>
                 <div style="margin-top:5px;display:flex;flex-direction:column;gap:3px;font-size:13px;">
-                  ${w.exercises.map(e => `<span>• ${esc(e.name)}: <b>${e.sets}×${e.reps}</b> ${e.load ? `<span class="text-muted">(${esc(e.load)})</span>` : ""}</span>`).join("")}
+                  ${w.exercises.map((e, idx) => `<span>• ${esc(e.name)}: <b>${e.sets}×${e.reps}</b> ${e.load ? `<span class="text-muted">(${esc(e.load)})</span>` : ""} ${prKeys.has(`${w.id}:${idx}`) ? `<span class="badge badge-amber" style="padding:1px 6px;font-size:10.5px;">🏆 Рекорд</span>` : ""}</span>`).join("")}
                 </div>
               </div>
               <button class="btn btn-xs btn-danger" onclick="deleteWorkout('${w.id}')">✕</button>
@@ -2282,11 +2447,12 @@
     `;
   }
 
-  function renderLineChart(points, color, unit) {
+  function renderLineChart(points, color, unit, targetValue = null) {
     if (!points.length) return "";
     const W = 520, H = 190, padL = 44, padR = 16, padT = 18, padB = 28;
     const cw = W - padL - padR, ch = H - padT - padB;
     const vals = points.map(p => p.value);
+    if (targetValue !== null && !isNaN(targetValue)) vals.push(targetValue);
     const minV = Math.min(...vals), maxV = Math.max(...vals);
     const span = maxV - minV || 1;
     const lo = Math.max(0, minV - span * 0.15), hi = maxV + span * 0.15;
@@ -2297,6 +2463,15 @@
       return { ...p, x, y };
     });
 
+    let targetLine = "";
+    if (targetValue !== null && !isNaN(targetValue)) {
+      const ty = padT + ch - ((targetValue - lo) / (hi - lo)) * ch;
+      targetLine = `
+        <line x1="${padL}" y1="${ty}" x2="${W - padR}" y2="${ty}" stroke="var(--green)" stroke-width="1.5" stroke-dasharray="5,4" />
+        <text x="${W - padR - 4}" y="${Math.max(padT + 10, ty - 4)}" text-anchor="end" fill="var(--green)" font-size="10" font-weight="600">Цель: ${targetValue} ${unit}</text>
+      `;
+    }
+
     const poly = coords.map(c => `${c.x},${c.y}`).join(" ");
     return `
       <div class="chart-wrap">
@@ -2305,6 +2480,7 @@
           <text x="${padL - 6}" y="${padT + 4}" text-anchor="end" fill="var(--text-muted)" font-size="10">${hi.toFixed(1)}</text>
           <line x1="${padL}" y1="${padT + ch}" x2="${W - padR}" y2="${padT + ch}" stroke="var(--border)" />
           <text x="${padL - 6}" y="${padT + ch + 4}" text-anchor="end" fill="var(--text-muted)" font-size="10">${lo.toFixed(1)}</text>
+          ${targetLine}
           ${coords.length > 1 ? `<polyline fill="none" stroke="${color}" stroke-width="2.5" points="${poly}" />` : ""}
           ${coords.map(c => `
             <circle cx="${c.x}" cy="${c.y}" r="4.5" fill="${color}"><title>${esc(c.tip)}</title></circle>
@@ -2895,7 +3071,13 @@
           </div>
         </div>
         <div class="form-row">
-          <div class="field" id="tx-cat-wrap" style="display:${isTransfer ? "none" : "block"};"><label>Категория</label><input id="tx-cat" value="${esc(isTransfer ? "" : (tx?.category || ""))}" placeholder="Продукты, Транспорт, Зарплата..." /></div>
+          <div class="field" id="tx-cat-wrap" style="display:${isTransfer ? "none" : "block"};">
+            <label>Категория</label>
+            <input id="tx-cat" value="${esc(isTransfer ? "" : (tx?.category || ""))}" placeholder="Продукты, Транспорт, Зарплата..." />
+            <div class="chip-row">
+              ${getFrequentCategories().map(c => `<button type="button" class="cat-chip" onclick="document.getElementById('tx-cat').value='${esc(c)}'">${esc(c)}</button>`).join("")}
+            </div>
+          </div>
           <div class="field"><label>Комментарий</label><input id="tx-note" value="${esc(tx?.note || "")}" placeholder="Необязательно" /></div>
         </div>
         <button class="btn btn-primary" style="width:100%;">${tx ? "Сохранить изменения" : "Добавить операцию"}</button>
@@ -2945,9 +3127,13 @@
 
   window.saveTx = function(e, editId) {
     e.preventDefault();
+    let existingCreatedAt = null;
     if (editId) {
       const oldTx = state.transactions.find(t => t.id === editId);
-      if (oldTx) reverseTxBalance(oldTx);
+      if (oldTx) {
+        existingCreatedAt = oldTx.createdAt || oldTx.updatedAt || null;
+        reverseTxBalance(oldTx);
+      }
     }
 
     const type = document.getElementById("tx-type").value;
@@ -2978,6 +3164,7 @@
       type, accountId: accId, toAccountId, amount, currency, accountAmount, toAccountAmount,
       category: type === "transfer" ? "Перевод" : (document.getElementById("tx-cat").value.trim() || (type === "income" ? "Доход" : "Расход")),
       note: document.getElementById("tx-note").value.trim(),
+      createdAt: existingCreatedAt || Date.now(),
       updatedAt: Date.now()
     };
 
@@ -3118,7 +3305,7 @@
       rows.push([
         escCsv(tx.date),
         escCsv(typeMap[tx.type] || tx.type),
-        escCsv(acc ? acc.name : "Удалён"),
+        escCsv(acc ? acc.name + (acc.archived ? " (архив)" : "") : "Удалён"),
         escCsv(tx.category || ""),
         String(tx.amount).replace(".", ","),
         escCsv(tx.currency),
@@ -3234,16 +3421,21 @@
   };
   window.runRecurring = function(id) {
     const r = state.recurring.find(x => x.id === id);
+    if (!r || isRecurringPaidThisMonth(r)) return;
     const acc = state.accounts.find(a => a.id === r.accountId);
     if (!acc) return alert("Счёт не найден");
+    const now = Date.now();
     const accAmt = convertAmount(r.amount, r.currency, acc.currency);
     if (r.type === "income") acc.balance += accAmt;
     else acc.balance -= accAmt;
-    acc.updatedAt = Date.now();
+    acc.updatedAt = now;
+    r.lastPaidMonth = todayISO().slice(0, 7);
+    r.updatedAt = now;
     state.transactions.push({
       id: uid(), date: todayISO(), type: r.type, accountId: acc.id,
       amount: r.amount, currency: r.currency, accountAmount: accAmt,
-      category: r.category, note: r.name, updatedAt: Date.now()
+      category: r.category, note: r.name, recurringId: r.id,
+      createdAt: now, updatedAt: now
     });
     saveState();
   };
@@ -3355,7 +3547,7 @@
         state.transactions.push({
           id: uid(), date: todayISO(), type: "expense", accountId: acc.id,
           amount: payAmt, currency: d.currency, accountAmount: accAmt,
-          category: "Погашение долга", note: d.creditor, updatedAt: Date.now()
+          category: "Погашение долга", note: d.creditor, createdAt: Date.now(), updatedAt: Date.now()
         });
       }
     }
@@ -3936,6 +4128,198 @@
     if (!confirm("Очистить все записи и начать с чистого листа?")) return;
     state = createEmptyState(state.settings);
     closeModal();
+    saveState();
+  };
+
+  // --- Appearance & Accent Color ---
+  function applyAccent(key) {
+    const preset = ACCENT_PRESETS[key] || ACCENT_PRESETS.indigo;
+    document.documentElement.style.setProperty("--accent", preset.color);
+    document.documentElement.style.setProperty("--accent-soft", preset.soft);
+  }
+  applyAccent(localStorage.getItem(ACCENT_KEY) || "indigo");
+
+  window.setAccentColor = function(key) {
+    localStorage.setItem(ACCENT_KEY, key);
+    applyAccent(key);
+    openAppearanceModal();
+  };
+
+  window.openAppearanceModal = function() {
+    const curAccent = localStorage.getItem(ACCENT_KEY) || "indigo";
+    const isDark = document.documentElement.dataset.theme === "dark";
+    openModal(`
+      <div class="modal-header">
+        <h3 class="modal-title">🎨 Внешний вид</h3>
+        <button class="modal-close" onclick="closeModal()">×</button>
+      </div>
+      <div class="field">
+        <label>Тема оформления</label>
+        <div style="display:flex;gap:8px;">
+          <button type="button" class="btn ${isDark ? "btn-primary" : ""}" style="flex:1;" onclick="if(document.documentElement.dataset.theme!=='dark') toggleTheme(); openAppearanceModal();">🌙 Тёмная</button>
+          <button type="button" class="btn ${!isDark ? "btn-primary" : ""}" style="flex:1;" onclick="if(document.documentElement.dataset.theme==='dark') toggleTheme(); openAppearanceModal();">☀️ Светлая</button>
+        </div>
+      </div>
+      <div class="field">
+        <label>Акцентный цвет</label>
+        <div class="swatch-row">
+          ${Object.entries(ACCENT_PRESETS).map(([k, p]) => `
+            <button type="button" class="swatch-btn ${curAccent === k ? "active" : ""}" style="background:${p.color};" title="${p.name}" onclick="setAccentColor('${k}')">
+              ${curAccent === k ? "✓" : ""}
+            </button>
+          `).join("")}
+        </div>
+      </div>
+    `);
+  };
+
+  // --- Frequent Categories ---
+  function getFrequentCategories() {
+    const counts = {};
+    (state.transactions || []).forEach(tx => {
+      if (tx.type === "transfer") return;
+      const c = (tx.category || "").trim();
+      if (c && c !== "Перевод") counts[c] = (counts[c] || 0) + 1;
+    });
+    const sorted = Object.entries(counts).sort((a, b) => b[1] - a[1]).map(x => x[0]);
+    const combined = [...sorted];
+    DEFAULT_CATEGORIES.forEach(c => {
+      if (!combined.some(x => x.toLowerCase() === c.toLowerCase())) combined.push(c);
+    });
+    return combined.slice(0, 9);
+  }
+
+  // --- Quick Expense Templates ---
+  window.openQuickExpenseModal = function() {
+    openModal(`
+      <div class="modal-header">
+        <h3 class="modal-title">⚡ Новый шаблон быстрой траты</h3>
+        <button class="modal-close" onclick="closeModal()">×</button>
+      </div>
+      <form onsubmit="saveQuickExpense(event)">
+        <div class="form-row">
+          <div class="field"><label>Название</label><input id="qe-name" required placeholder="Кофе, Проезд, Обед..." /></div>
+          <div class="field"><label>Эмодзи</label><input id="qe-emoji" value="☕" /></div>
+        </div>
+        <div class="form-row">
+          <div class="field"><label>Сумма</label><input id="qe-amt" type="number" step="0.01" required placeholder="250" /></div>
+          <div class="field">
+            <label>Валюта</label>
+            <select id="qe-cur">${Object.keys(CURRENCIES).map(c => `<option value="${c}" ${c === state.settings.baseCurrency ? "selected" : ""}>${c} (${CURRENCIES[c].symbol})</option>`).join("")}</select>
+          </div>
+        </div>
+        <div class="field"><label>Категория</label><input id="qe-cat" value="Кафе" placeholder="Кафе, Транспорт..." /></div>
+        <button class="btn btn-primary" style="width:100%;">Сохранить шаблон</button>
+      </form>
+    `);
+  };
+
+  window.saveQuickExpense = function(e) {
+    e.preventDefault();
+    if (!Array.isArray(state.quickExpenses)) state.quickExpenses = [];
+    state.quickExpenses.push({
+      id: uid(),
+      name: document.getElementById("qe-name").value.trim(),
+      emoji: document.getElementById("qe-emoji").value.trim() || "⚡",
+      amount: Number(document.getElementById("qe-amt").value) || 0,
+      currency: document.getElementById("qe-cur").value,
+      category: document.getElementById("qe-cat").value.trim() || "Расход",
+      updatedAt: Date.now()
+    });
+    closeModal();
+    saveState();
+  };
+
+  window.runQuickExpense = function(id) {
+    const qe = (state.quickExpenses || []).find(x => x.id === id);
+    if (!qe) return;
+    const defAccId = getDefaultAccountId();
+    const acc = state.accounts.find(a => a.id === defAccId);
+    if (!acc) return alert("Сначала создайте активный счёт.");
+    const now = Date.now();
+    const accAmt = convertAmount(qe.amount, qe.currency, acc.currency);
+    acc.balance -= accAmt;
+    acc.updatedAt = now;
+    state.transactions.push({
+      id: uid(),
+      date: todayISO(),
+      type: "expense",
+      accountId: acc.id,
+      amount: qe.amount,
+      currency: qe.currency,
+      accountAmount: accAmt,
+      category: qe.category || "Расход",
+      note: qe.name,
+      createdAt: now,
+      updatedAt: now
+    });
+    saveState();
+  };
+
+  window.deleteQuickExpense = function(id) {
+    markDeleted(id);
+    state.quickExpenses = (state.quickExpenses || []).filter(x => x.id !== id);
+    saveState();
+  };
+
+  // --- Archive Accounts ---
+  window.toggleArchivedAccounts = function() {
+    showArchivedAccounts = !showArchivedAccounts;
+    render();
+  };
+
+  window.toggleArchiveAccount = function(id) {
+    const acc = state.accounts.find(a => a.id === id);
+    if (!acc) return;
+    acc.archived = !acc.archived;
+    acc.updatedAt = Date.now();
+    if (acc.archived && state.settings.defaultAccountId === id) {
+      const nextActive = getActiveAccounts()[0];
+      state.settings.defaultAccountId = nextActive ? nextActive.id : "";
+      state.settingsUpdatedAt = Date.now();
+    }
+    saveState();
+  };
+
+  // --- Today's Tasks ---
+  window.addTask = function() {
+    const input = document.getElementById("new-task-input");
+    if (!input) return;
+    const text = input.value.trim();
+    if (!text) return;
+    if (!Array.isArray(state.tasks)) state.tasks = [];
+    state.tasks.push({ id: uid(), text, done: false, date: todayISO(), updatedAt: Date.now() });
+    saveState();
+  };
+
+  window.toggleTask = function(id) {
+    const tk = (state.tasks || []).find(t => t.id === id);
+    if (!tk) return;
+    tk.done = !tk.done;
+    tk.updatedAt = Date.now();
+    saveState();
+  };
+
+  window.deleteTask = function(id) {
+    markDeleted(id);
+    state.tasks = (state.tasks || []).filter(t => t.id !== id);
+    saveState();
+  };
+
+  window.clearDoneTasks = function() {
+    (state.tasks || []).filter(t => t.done).forEach(t => markDeleted(t.id));
+    state.tasks = (state.tasks || []).filter(t => !t.done);
+    saveState();
+  };
+
+  // --- Target Weight ---
+  window.setTargetWeightPrompt = function() {
+    const cur = state.settings.targetWeight || "";
+    const val = prompt("Введи целевой вес в кг (оставь пустым, чтобы убрать линию):", cur);
+    if (val === null) return;
+    const trimmed = val.trim().replace(",", ".");
+    state.settings.targetWeight = trimmed && !isNaN(Number(trimmed)) ? Number(trimmed) : null;
+    state.settingsUpdatedAt = Date.now();
     saveState();
   };
 
