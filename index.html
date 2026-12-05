@@ -4040,7 +4040,8 @@
         <form onsubmit="applySyncCode(event)">
           <div class="field">
             <label>Секретный код профиля</label>
-            <input id="sync-code-input" value="${esc(code)}" placeholder="Например: lifeos-2026" required />
+            <input id="sync-code-input" value="${esc(code)}" placeholder="Нажми «Сгенерировать»" required pattern="[A-Za-z0-9_\\-]{16,64}" title="16–64 символа: латиница, цифры, _ и -. Код — единственная защита твоих данных." />
+            <button type="button" class="btn" style="margin-top:6px;" onclick="document.getElementById('sync-code-input').value = crypto.randomUUID()">Сгенерировать</button>
           </div>
           <div style="display:flex;gap:8px;">
             <button class="btn btn-primary" style="flex:1;">Подключить облако</button>

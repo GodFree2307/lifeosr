@@ -1,0 +1,10 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /lifeos_profiles/{profileId} {
+      // The document id is the secret sync code: fetch by id only, never list all profiles.
+      allow get, create, update: if request.auth != null;
+      allow list, delete: if false;
+    }
+  }
+}
