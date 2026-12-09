@@ -1,5 +1,12 @@
-const CACHE_NAME = "lifeos-cache-v6";
-const CORE_ASSETS = ["./", "./index.html", "./manifest.json"];
+const CACHE_NAME = "lifeos-cache-v10";
+const CORE_ASSETS = [
+  "./",
+  "./index.html",
+  "./style.css",
+  "./app.js",
+  "./config.js",
+  "./manifest.json"
+];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
@@ -30,7 +37,7 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  // Для HTML (навигации): сначала сеть (чтобы получать обновления), при оффлайне — кэш
+  // Сначала сеть (чтобы получать обновления), при оффлайне — кэш
   if (req.mode === "navigate" || url.origin === self.location.origin) {
     event.respondWith(
       fetch(req)

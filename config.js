@@ -5,10 +5,11 @@
 // Этот файл не нужно перезаписывать при будущих обновлениях LifeOS.
 // =========================================================================
 export const FIREBASE_CONFIG = {
-  apiKey: "YOUR_API_KEY",
-  authDomain: "YOUR_PROJECT_ID.firebaseapp.com",
-  projectId: "YOUR_PROJECT_ID",
-  storageBucket: "YOUR_PROJECT_ID.appspot.com",
-  messagingSenderId: "YOUR_MESSAGING_SENDER_ID",
-  appId: "YOUR_APP_ID"
+   apiKey: "AIzaSyCLEFBSf19guH1cLvFKFV0e7ZI5a7d_LLc",
+    authDomain: "lifeos-674b0.firebaseapp.com",
+    projectId: "lifeos-674b0",
+    storageBucket: "lifeos-674b0.firebasestorage.app",
+    messagingSenderId: "1083268511471",
+    appId: "1:1083268511471:web:ecb466c6e198af34e78d1a",
+    measurementId: "G-PL819R13XX"
 };
