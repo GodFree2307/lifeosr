@@ -476,15 +476,69 @@ label { display: block; font-size: 12px; color: var(--text-muted); margin-bottom
 .text-red { color: var(--red); }
 .text-muted { color: var(--text-muted); }
 .empty-state { text-align: center; color: var(--text-muted); padding: 28px 12px; font-size: 13.5px; }
+.money-nowrap { white-space: nowrap; }
+
+.habit-row-info { display: flex; align-items: center; gap: 10px; min-width: 0; flex: 1; }
+.habit-row-actions { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+.habit-off-note { font-size: 11px; color: var(--text-muted); margin-top: 2px; }
+
+.account-row-info { min-width: 0; flex: 1; }
+.account-row-right { text-align: right; display: flex; align-items: center; gap: 5px; flex-shrink: 0; }
+.account-actions { display: flex; align-items: center; gap: 5px; flex-shrink: 0; }
+
+.wheel-row { align-items: end; }
+
+.ex-fields-grid {
+  display: grid;
+  grid-template-columns: 74px 86px 76px 1fr;
+  gap: 8px;
+}
+.ex-fields-grid label {
+  font-size: 11px;
+  color: var(--text-muted);
+  margin-bottom: 3px;
+}
 
 @media (max-width: 860px) {
   .sidebar { display: none; }
   .mobile-header { display: flex; }
   .mobile-nav { display: grid; }
-  .fab-wrap { display: flex; }
-  .main { padding: 14px 14px calc(92px + var(--safe-bottom)); }
+  .fab-wrap { display: flex; right: 14px; bottom: calc(70px + var(--safe-bottom)); }
+  .fab-main { width: 48px; height: 48px; font-size: 25px; }
+  .main { padding: 14px 14px calc(140px + var(--safe-bottom)); }
   .grid-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .grid-3, .grid-2, .donut-layout { grid-template-columns: 1fr; }
   .form-row-3, .form-row-4 { grid-template-columns: 1fr; }
 }
-  
+
+@media (max-width: 600px) {
+  .habit-row {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+  }
+  .habit-row-actions {
+    justify-content: space-between;
+    width: 100%;
+  }
+  .account-row {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+  }
+  .account-row-right {
+    justify-content: space-between;
+    align-items: center;
+    width: 100%;
+    text-align: left;
+  }
+  .ex-fields-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .chart-wrap-wide {
+    -webkit-overflow-scrolling: touch;
+  }
+  .chart-wrap-wide .svg-chart {
+    min-width: 520px;
+  }
+}

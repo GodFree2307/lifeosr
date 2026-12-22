@@ -1,11 +1,16 @@
-const CACHE_NAME = "lifeos-cache-v10";
+const CACHE_NAME = "lifeos-cache-v12";
+const NETWORK_TIMEOUT_MS = 3500;
 const CORE_ASSETS = [
   "./",
   "./index.html",
   "./style.css",
   "./app.js",
   "./config.js",
-  "./manifest.json"
+  "./manifest.json",
+  "./icons/icon-192.png",
+  "./icons/icon-512.png",
+  "./icons/icon-512-maskable.png",
+  "./icons/apple-touch-icon.png"
 ];
 
 self.addEventListener("install", (event) => {
@@ -37,18 +42,39 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  // Сначала сеть (чтобы получать обновления), при оффлайне — кэш
+  // Сеть с таймаутом 3.5с (защита от «lie-fi»): если кэш есть, отдаём его при долгом ответе сети
   if (req.mode === "navigate" || url.origin === self.location.origin) {
-    event.respondWith(
-      fetch(req)
-        .then((res) => {
-          if (res && res.status === 200) {
-            const copy = res.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put(req, copy));
-          }
-          return res;
-        })
-        .catch(() => caches.match(req).then((cached) => cached || caches.match("./index.html")))
-    );
+    event.respondWith((async () => {
+      const cache = await caches.open(CACHE_NAME);
+      const netPromise = fetch(req).then((res) => {
+        if (res && res.status === 200) {
+          cache.put(req, res.clone());
+        }
+        return res;
+      });
+
+      const cached = await cache.match(req);
+      if (cached) {
+        event.waitUntil(netPromise.catch(() => {}));
+        let timerId;
+        const timeoutPromise = new Promise((resolve) => {
+          timerId = setTimeout(() => resolve(cached), NETWORK_TIMEOUT_MS);
+        });
+        const winner = await Promise.race([
+          netPromise.then(
+            (res) => { clearTimeout(timerId); return res; },
+            () => { clearTimeout(timerId); return cached; }
+          ),
+          timeoutPromise
+        ]);
+        return winner || cached;
+      }
+
+      try {
+        return await netPromise;
+      } catch {
+        return (await cache.match("./index.html")) || Response.error();
+      }
+    })());
   }
 });

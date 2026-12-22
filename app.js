@@ -19,12 +19,12 @@ const PRIVACY_KEY = "lifeos_privacy";
 const ACCENT_KEY = "lifeos_accent";
 
 const ACCENT_PRESETS = {
-  indigo:  { name: "Индиго",     color: "#6366f1", soft: "rgba(99, 102, 241, 0.16)" },
-  crimson: { name: "Бордовый",   color: "#e11d48", soft: "rgba(225, 29, 72, 0.16)" },
-  emerald: { name: "Изумрудный", color: "#10b981", soft: "rgba(16, 185, 129, 0.16)" },
-  cyan:    { name: "Циан",       color: "#06b6d4", soft: "rgba(6, 182, 212, 0.16)" },
-  amber:   { name: "Янтарный",   color: "#f59e0b", soft: "rgba(245, 158, 11, 0.16)" },
-  violet:  { name: "Фиолетовый", color: "#8b5cf6", soft: "rgba(139, 92, 246, 0.16)" }
+  indigo:  { name: "Индиго",     dark: "#6366f1", light: "#4f46e5", softDark: "rgba(99, 102, 241, 0.16)",  softLight: "rgba(79, 70, 229, 0.12)" },
+  crimson: { name: "Бордовый",   dark: "#e11d48", light: "#be123c", softDark: "rgba(225, 29, 72, 0.16)",   softLight: "rgba(190, 18, 60, 0.12)" },
+  emerald: { name: "Изумрудный", dark: "#059669", light: "#047857", softDark: "rgba(5, 150, 105, 0.16)",   softLight: "rgba(4, 120, 87, 0.12)" },
+  cyan:    { name: "Циан",       dark: "#0891b2", light: "#0e7490", softDark: "rgba(8, 145, 178, 0.16)",   softLight: "rgba(14, 116, 144, 0.12)" },
+  amber:   { name: "Янтарный",   dark: "#d97706", light: "#b45309", softDark: "rgba(217, 119, 6, 0.16)",   softLight: "rgba(180, 83, 9, 0.12)" },
+  violet:  { name: "Фиолетовый", dark: "#8b5cf6", light: "#6d28d9", softDark: "rgba(139, 92, 246, 0.16)",  softLight: "rgba(109, 40, 217, 0.12)" }
 };
 const DEFAULT_CATEGORIES = ["Продукты", "Транспорт", "Кафе", "Связь", "Здоровье", "Развлечения", "Дом", "Зарплата"];
 
@@ -54,6 +54,13 @@ const offsetISO = (days, fromIso = null) => {
   d.setDate(d.getDate() + days);
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 };
+function isoToUtcDay(iso) {
+  const [y, m, d] = (iso || todayISO()).split("-").map(Number);
+  return Math.floor(Date.UTC(y, m - 1, d) / 86400000);
+}
+function diffDaysISO(targetIso, baseIso = todayISO()) {
+  return isoToUtcDay(targetIso) - isoToUtcDay(baseIso);
+}
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 
 function createEmptyState(prevSettings = null) {
@@ -148,13 +155,32 @@ function createDefaultState() {
   };
 }
 
+const DATA_COLLECTIONS = [
+  "accounts", "transactions", "goals", "recurring", "debts", "budgets",
+  "quickExpenses", "tasks", "habits", "workouts", "workoutTemplates",
+  "bodyMetrics", "sleepLogs"
+];
+
 function stripDemoData(raw) {
   const s = normalizeState(JSON.parse(JSON.stringify(raw)));
   s.isDemo = false;
-  ["accounts", "transactions", "goals", "recurring", "debts", "budgets", "quickExpenses", "tasks", "habits", "workouts", "workoutTemplates", "bodyMetrics", "sleepLogs"].forEach(k => {
+  DATA_COLLECTIONS.forEach(k => {
     s[k] = (s[k] || []).filter(item => !item._demo);
   });
   return s;
+}
+
+function hasRealUserData(s) {
+  if (!s || typeof s !== "object") return false;
+  for (const k of DATA_COLLECTIONS) {
+    if (Array.isArray(s[k]) && s[k].some(item => item && !item._demo)) return true;
+  }
+  return Object.values(s.dailyCheckins || {}).some(c => c && (Number(c.rating) > 0 || (c.note && c.note.trim())));
+}
+
+function hasDemoItems(s) {
+  if (!s || typeof s !== "object") return false;
+  return DATA_COLLECTIONS.some(k => Array.isArray(s[k]) && s[k].some(item => item && Boolean(item._demo)));
 }
 
 function normalizeState(s) {
@@ -163,7 +189,7 @@ function normalizeState(s) {
   if (!s.deletedIds || typeof s.deletedIds !== "object") s.deletedIds = {};
   if (!s.settingsUpdatedAt) s.settingsUpdatedAt = fallbackTs;
   if (!s.dailyCheckins || typeof s.dailyCheckins !== "object") s.dailyCheckins = {};
-  ["accounts", "transactions", "goals", "recurring", "debts", "budgets", "quickExpenses", "tasks", "habits", "workouts", "workoutTemplates", "bodyMetrics", "sleepLogs"].forEach(k => {
+  DATA_COLLECTIONS.forEach(k => {
     if (!Array.isArray(s[k])) s[k] = [];
     s[k].forEach(item => {
       if (!item.updatedAt) item.updatedAt = fallbackTs;
@@ -231,6 +257,88 @@ function mergeArrayById(localArr, remoteArr, deletedIds, customMerge = null) {
   return result;
 }
 
+function roundMoney(v) {
+  return Math.round((Number(v || 0) + Number.EPSILON) * 100) / 100;
+}
+
+function txEffectOnAccount(tx, accId, accCurrency, rates) {
+  let effect = 0;
+  if (tx.accountId === accId) {
+    if (tx.type === "income") effect += Number(tx.accountAmount) || 0;
+    else if (tx.type === "expense") effect -= Number(tx.accountAmount) || 0;
+    else if (tx.type === "transfer" && tx.toAccountId !== accId) effect -= Number(tx.accountAmount) || 0;
+  }
+  if (tx.type === "transfer" && tx.toAccountId === accId && tx.accountId !== accId) {
+    const toAmt = tx.toAccountAmount !== undefined && tx.toAccountAmount !== null && tx.toAccountAmount !== 0
+      ? Number(tx.toAccountAmount)
+      : (Number(tx.amount || 0) * ((rates && rates[tx.currency]) || 1) / ((rates && rates[accCurrency]) || 1));
+    effect += toAmt;
+  }
+  return effect;
+}
+
+function mergeAccountsWithTransactions(localAccs, remoteAccs, localTxs, remoteTxs, mergedTxs, deletedIds, rates) {
+  const localMap = new Map();
+  const remoteMap = new Map();
+  (localAccs || []).forEach(a => localMap.set(a.id, a));
+  (remoteAccs || []).forEach(a => remoteMap.set(a.id, a));
+  const allIds = new Set([...localMap.keys(), ...remoteMap.keys()]);
+  const result = [];
+
+  allIds.forEach(id => {
+    const lAcc = localMap.get(id);
+    const rAcc = remoteMap.get(id);
+    const maxTs = Math.max(lAcc?.updatedAt || 0, rAcc?.updatedAt || 0);
+    const delTs = deletedIds[id] || 0;
+    if (delTs && delTs >= maxTs) return;
+
+    let winAcc, winSide, merged;
+    if (!lAcc) {
+      winAcc = rAcc;
+      winSide = "remote";
+      merged = { ...rAcc };
+    } else if (!rAcc) {
+      winAcc = lAcc;
+      winSide = "local";
+      merged = { ...lAcc };
+    } else {
+      const lBalTs = lAcc.balanceEditedAt || 0;
+      const rBalTs = rAcc.balanceEditedAt || 0;
+      const metaBase = (rAcc.updatedAt || 0) >= (lAcc.updatedAt || 0) ? rAcc : lAcc;
+      if (lBalTs !== rBalTs) {
+        if (rBalTs > lBalTs) {
+          winAcc = rAcc;
+          winSide = "remote";
+        } else {
+          winAcc = lAcc;
+          winSide = "local";
+        }
+        merged = { ...metaBase, balance: winAcc.balance, balanceEditedAt: winAcc.balanceEditedAt || 0 };
+      } else {
+        if ((rAcc.updatedAt || 0) >= (lAcc.updatedAt || 0)) {
+          winAcc = rAcc;
+          winSide = "remote";
+        } else {
+          winAcc = lAcc;
+          winSide = "local";
+        }
+        merged = { ...winAcc };
+      }
+    }
+
+    const winSourceTxs = winSide === "remote" ? (remoteTxs || []) : (localTxs || []);
+    const winTxNet = winSourceTxs.reduce((sum, tx) => sum + txEffectOnAccount(tx, id, winAcc.currency, rates), 0);
+    const mergedTxNet = (mergedTxs || []).reduce((sum, tx) => sum + txEffectOnAccount(tx, id, winAcc.currency, rates), 0);
+    const delta = mergedTxNet - winTxNet;
+    const baseBal = Number(winAcc.balance || 0);
+    merged.balance = Math.abs(delta) > 1e-9 ? roundMoney(baseBal + delta) : roundMoney(baseBal);
+    merged.updatedAt = maxTs;
+    result.push(merged);
+  });
+
+  return result;
+}
+
 function mergeStates(localRaw, remoteRaw) {
   const local = normalizeState(JSON.parse(JSON.stringify(localRaw)));
   const remote = normalizeState(JSON.parse(JSON.stringify(remoteRaw)));
@@ -253,14 +361,26 @@ function mergeStates(localRaw, remoteRaw) {
   });
 
   const useRemoteSettings = (remote.settingsUpdatedAt || 0) >= (local.settingsUpdatedAt || 0);
+  const mergedSettings = useRemoteSettings ? remote.settings : local.settings;
+  const mergedTransactions = mergeArrayById(local.transactions, remote.transactions, deletedIds);
+  const mergedAccounts = mergeAccountsWithTransactions(
+    local.accounts,
+    remote.accounts,
+    local.transactions,
+    remote.transactions,
+    mergedTransactions,
+    deletedIds,
+    (mergedSettings && mergedSettings.ratesToRUB) || {}
+  );
 
   return {
+    isDemo: false,
     updatedAt: Math.max(local.updatedAt || 0, remote.updatedAt || 0),
     settingsUpdatedAt: Math.max(local.settingsUpdatedAt || 0, remote.settingsUpdatedAt || 0),
     deletedIds,
-    settings: useRemoteSettings ? remote.settings : local.settings,
-    accounts: mergeArrayById(local.accounts, remote.accounts, deletedIds),
-    transactions: mergeArrayById(local.transactions, remote.transactions, deletedIds),
+    settings: mergedSettings,
+    accounts: mergedAccounts,
+    transactions: mergedTransactions,
     goals: mergeArrayById(local.goals, remote.goals, deletedIds),
     recurring: mergeArrayById(local.recurring, remote.recurring, deletedIds),
     debts: mergeArrayById(local.debts, remote.debts, deletedIds),
@@ -307,6 +427,10 @@ let isApplyingRemote = false;
 let syncStatus = "local"; // local | connecting | online | error
 let syncErrorMsg = "";
 let lastCloudPayload = "";
+let cloudPushTimer = null;
+let isPushingCloud = false;
+let needsAnotherPush = false;
+let pendingRemotePayload = null;
 
 function loadLocalState() {
   try {
@@ -320,11 +444,14 @@ function loadLocalState() {
 }
 
 function saveState(pushCloud = true) {
+  if (state.isDemo && !isApplyingRemote && hasRealUserData(state)) {
+    state.isDemo = false;
+  }
   state.updatedAt = Date.now();
   try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch (e) {}
-  if (pushCloud && !isApplyingRemote && !state.isDemo) {
+  if (pushCloud && !isApplyingRemote && (!state.isDemo || hasRealUserData(state))) {
     if (fbDocRef && navigator.onLine) {
-      pushToCloud();
+      scheduleCloudPush();
     } else if (isFirebaseConfigured() && (localStorage.getItem(SYNC_CODE_KEY) || "").trim()) {
       pendingCloudSync = true;
       updateSyncUI();
@@ -336,6 +463,81 @@ function saveState(pushCloud = true) {
 // =========================================================================
 // 5. FIREBASE CLOUD SYNC (WITH SMART MERGE)
 // =========================================================================
+const WEAK_SYNC_CODES = new Set([
+  "lifeos-2026", "lifeos", "test", "test1234", "admin", "admin123",
+  "12345678", "123456789", "password", "qwerty12", "qwerty123"
+]);
+
+function isWeakSyncCode(code) {
+  const c = (code || "").trim().toLowerCase();
+  return c.length < 8 || WEAK_SYNC_CODES.has(c) || /^(.)\1+$/.test(c);
+}
+
+function sha256Hex(str) {
+  const bytes = new TextEncoder().encode(String(str));
+  const K = [
+    0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+    0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+    0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+    0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+    0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+    0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+    0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+    0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2
+  ];
+  const H = [
+    0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a,
+    0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19
+  ];
+  const bitLen = bytes.length * 8;
+  const paddedLen = Math.ceil((bytes.length + 9) / 64) * 64;
+  const padded = new Uint8Array(paddedLen);
+  padded.set(bytes);
+  padded[bytes.length] = 0x80;
+  const view = new DataView(padded.buffer);
+  view.setUint32(paddedLen - 8, Math.floor(bitLen / 0x100000000), false);
+  view.setUint32(paddedLen - 4, bitLen >>> 0, false);
+
+  const rotr = (n, x) => (x >>> n) | (x << (32 - n));
+  const W = new Uint32Array(64);
+  for (let i = 0; i < paddedLen; i += 64) {
+    for (let t = 0; t < 16; t++) W[t] = view.getUint32(i + t * 4, false);
+    for (let t = 16; t < 64; t++) {
+      const s0 = rotr(7, W[t - 15]) ^ rotr(18, W[t - 15]) ^ (W[t - 15] >>> 3);
+      const s1 = rotr(17, W[t - 2]) ^ rotr(19, W[t - 2]) ^ (W[t - 2] >>> 10);
+      W[t] = (W[t - 16] + s0 + W[t - 7] + s1) >>> 0;
+    }
+    let [a, b, c, d, e, f, g, h] = H;
+    for (let t = 0; t < 64; t++) {
+      const S1 = rotr(6, e) ^ rotr(11, e) ^ rotr(25, e);
+      const ch = (e & f) ^ (~e & g);
+      const temp1 = (h + S1 + ch + K[t] + W[t]) >>> 0;
+      const S0 = rotr(2, a) ^ rotr(13, a) ^ rotr(22, a);
+      const maj = (a & b) ^ (a & c) ^ (b & c);
+      const temp2 = (S0 + maj) >>> 0;
+      h = g; g = f; f = e; e = (d + temp1) >>> 0;
+      d = c; c = b; b = a; a = (temp1 + temp2) >>> 0;
+    }
+    H[0] = (H[0] + a) >>> 0; H[1] = (H[1] + b) >>> 0; H[2] = (H[2] + c) >>> 0; H[3] = (H[3] + d) >>> 0;
+    H[4] = (H[4] + e) >>> 0; H[5] = (H[5] + f) >>> 0; H[6] = (H[6] + g) >>> 0; H[7] = (H[7] + h) >>> 0;
+  }
+  return H.map(x => x.toString(16).padStart(8, "0")).join("");
+}
+
+function toSafeSyncId(syncCode) {
+  const trimmed = (syncCode || "").trim();
+  if (/^[a-zA-Z0-9_-]+$/.test(trimmed)) return trimmed.toLowerCase().slice(0, 64);
+  return "u_" + sha256Hex(trimmed.toLowerCase()).slice(0, 48);
+}
+
+function generateStrongSyncCode() {
+  const alphabet = "abcdefghjkmnpqrstuvwxyz23456789";
+  const arr = new Uint8Array(20);
+  crypto.getRandomValues(arr);
+  const chars = Array.from(arr, b => alphabet[b % alphabet.length]);
+  return [0, 5, 10, 15].map(i => chars.slice(i, i + 5).join("")).join("-");
+}
+
 function isFirebaseConfigured() {
   return FIREBASE_CONFIG.apiKey && !FIREBASE_CONFIG.apiKey.startsWith("YOUR_") && FIREBASE_CONFIG.projectId && !FIREBASE_CONFIG.projectId.startsWith("YOUR_");
 }
@@ -350,12 +552,16 @@ function updateSyncUI() {
   dots.forEach(d => {
     if (!d) return;
     if (isOffline) d.className = "sync-dot offline";
+    else if (syncStatus === "online" && pendingCloudSync) d.className = "sync-dot";
     else d.className = "sync-dot" + (syncStatus === "online" ? " online" : syncStatus === "error" ? " error" : "");
   });
 
   if (isOffline) {
     if (dLabel) dLabel.textContent = pendingCloudSync ? "Оффлайн (есть правки)" : "Оффлайн режим";
     if (mLabel) mLabel.textContent = "Оффлайн";
+  } else if (syncStatus === "online" && pendingCloudSync) {
+    if (dLabel) dLabel.textContent = "Сохранение...";
+    if (mLabel) mLabel.textContent = "...";
   } else if (syncStatus === "online") {
     if (dLabel) dLabel.textContent = `Облако: ${code}`;
     if (mLabel) mLabel.textContent = "Облако";
@@ -374,12 +580,44 @@ function updateSyncUI() {
 window.addEventListener("offline", () => updateSyncUI());
 window.addEventListener("online", () => {
   updateSyncUI();
-  if (fbDocRef && pendingCloudSync && !state.isDemo) {
+  if (fbDocRef && pendingCloudSync && (!state.isDemo || hasRealUserData(state))) {
     initFirebaseSync();
   } else if (isFirebaseConfigured() && (localStorage.getItem(SYNC_CODE_KEY) || "").trim() && syncStatus !== "online") {
     initFirebaseSync();
   }
 });
+
+function flushPendingCloudPush() {
+  if (cloudPushTimer && fbDocRef && navigator.onLine) {
+    clearTimeout(cloudPushTimer);
+    cloudPushTimer = null;
+    pushToCloud();
+  }
+}
+window.addEventListener("pagehide", flushPendingCloudPush);
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) flushPendingCloudPush();
+});
+
+async function applyRemotePayload(payloadStr) {
+  if (!payloadStr || payloadStr === lastCloudPayload) return;
+  const remoteState = stripDemoData(JSON.parse(payloadStr));
+  const pureDemo = state.isDemo && !hasRealUserData(state);
+  const merged = pureDemo ? remoteState : mergeStates(stripDemoData(state), remoteState);
+  merged.isDemo = false;
+  const mergedStr = JSON.stringify(merged);
+  isApplyingRemote = true;
+  state = merged;
+  localStorage.setItem(STORAGE_KEY, mergedStr);
+  isApplyingRemote = false;
+  render();
+  if (mergedStr !== payloadStr) {
+    lastCloudPayload = mergedStr;
+    await firebaseSdk.setDoc(fbDocRef, { payload: mergedStr, updatedAt: Date.now() });
+  } else {
+    lastCloudPayload = payloadStr;
+  }
+}
 
 let firebaseSdk = null;
 async function initFirebaseSync() {
@@ -410,7 +648,7 @@ async function initFirebaseSync() {
       firebaseSdk = firestore;
     }
     if (fbUnsub) { fbUnsub(); fbUnsub = null; }
-    const safeId = syncCode.toLowerCase().replace(/[^a-z0-9_-]/g, "_").slice(0, 64);
+    const safeId = toSafeSyncId(syncCode);
     fbDocRef = firebaseSdk.doc(fbDb, "lifeos_profiles", safeId);
 
     if (!navigator.onLine) {
@@ -435,7 +673,8 @@ async function initFirebaseSync() {
       if (remote && remote.payload) {
         const remoteState = stripDemoData(JSON.parse(remote.payload));
         // Если локально были только демо-данные — полностью заменяем их данными из облака без слияния
-        const finalState = state.isDemo ? remoteState : mergeStates(stripDemoData(state), remoteState);
+        const pureDemo = state.isDemo && !hasRealUserData(state);
+        const finalState = pureDemo ? remoteState : mergeStates(stripDemoData(state), remoteState);
         finalState.isDemo = false;
         const finalStr = JSON.stringify(finalState);
         isApplyingRemote = true;
@@ -443,7 +682,7 @@ async function initFirebaseSync() {
         localStorage.setItem(STORAGE_KEY, finalStr);
         isApplyingRemote = false;
         render();
-        if (!state.isDemo && finalStr !== remote.payload) {
+        if (finalStr !== remote.payload) {
           lastCloudPayload = finalStr;
           await firebaseSdk.setDoc(fbDocRef, { payload: finalStr, updatedAt: Date.now() });
         } else {
@@ -454,26 +693,20 @@ async function initFirebaseSync() {
 
     fbUnsub = firebaseSdk.onSnapshot(fbDocRef, async (docSnap) => {
       if (!docSnap.exists()) return;
+      if (docSnap.metadata && docSnap.metadata.hasPendingWrites) return;
       const remote = docSnap.data();
       if (!remote || !remote.payload || remote.payload === lastCloudPayload) return;
+      if (isPushingCloud) {
+        pendingRemotePayload = remote.payload;
+        return;
+      }
       try {
-        const remoteState = stripDemoData(JSON.parse(remote.payload));
-        const merged = state.isDemo ? remoteState : mergeStates(stripDemoData(state), remoteState);
-        merged.isDemo = false;
-        const mergedStr = JSON.stringify(merged);
-        isApplyingRemote = true;
-        state = merged;
-        localStorage.setItem(STORAGE_KEY, mergedStr);
-        isApplyingRemote = false;
-        render();
-        if (mergedStr !== remote.payload) {
-          lastCloudPayload = mergedStr;
-          await firebaseSdk.setDoc(fbDocRef, { payload: mergedStr, updatedAt: Date.now() });
-        } else {
-          lastCloudPayload = remote.payload;
-        }
+        await applyRemotePayload(remote.payload);
       } catch (err) {
         console.error("Snapshot merge error:", err);
+        syncStatus = "error";
+        syncErrorMsg = err.message || "Ошибка слияния данных";
+        updateSyncUI();
       }
     }, (err) => {
       syncStatus = "error";
@@ -493,23 +726,75 @@ async function initFirebaseSync() {
   }
 }
 
+function scheduleCloudPush(delayMs = 800) {
+  pendingCloudSync = true;
+  updateSyncUI();
+  if (cloudPushTimer) clearTimeout(cloudPushTimer);
+  cloudPushTimer = setTimeout(() => {
+    cloudPushTimer = null;
+    pushToCloud();
+  }, delayMs);
+}
+
 async function pushToCloud() {
+  if (cloudPushTimer) {
+    clearTimeout(cloudPushTimer);
+    cloudPushTimer = null;
+  }
   if (!fbDocRef || !firebaseSdk) return;
   if (!navigator.onLine) {
     pendingCloudSync = true;
     updateSyncUI();
     return;
   }
+  if (isPushingCloud) {
+    needsAnotherPush = true;
+    return;
+  }
+  const clean = stripDemoData(state);
+  const payload = JSON.stringify(clean);
+  const byteSize = new Blob([payload]).size;
+  if (byteSize > 950000) {
+    pendingCloudSync = true;
+    syncStatus = "error";
+    syncErrorMsg = `Размер данных (${Math.round(byteSize / 1024)} КБ) приближается к лимиту документа Firestore (1 МБ). Сохраните JSON-бэкап.`;
+    updateSyncUI();
+    return;
+  }
+  isPushingCloud = true;
+  const prevPayload = lastCloudPayload;
+  lastCloudPayload = payload;
   try {
-    const clean = stripDemoData(state);
-    const payload = JSON.stringify(clean);
-    lastCloudPayload = payload;
     await firebaseSdk.setDoc(fbDocRef, { payload, updatedAt: clean.updatedAt });
     pendingCloudSync = false;
+    syncStatus = "online";
+    syncErrorMsg = "";
+    updateSyncUI();
   } catch (err) {
     console.error("Cloud push error:", err);
+    lastCloudPayload = prevPayload;
     pendingCloudSync = true;
+    syncStatus = "error";
+    syncErrorMsg = err.message || "Ошибка отправки данных в облако";
     updateSyncUI();
+  } finally {
+    isPushingCloud = false;
+    if (pendingRemotePayload) {
+      const rp = pendingRemotePayload;
+      pendingRemotePayload = null;
+      try {
+        await applyRemotePayload(rp);
+      } catch (err) {
+        console.error("Deferred snapshot merge error:", err);
+        syncStatus = "error";
+        syncErrorMsg = err.message || "Ошибка слияния данных";
+        updateSyncUI();
+      }
+    }
+    if (needsAnotherPush) {
+      needsAnotherPush = false;
+      pushToCloud();
+    }
   }
 }
 
@@ -530,15 +815,15 @@ function fmtMoney(val, cur = state.settings.baseCurrency) {
 
 function daysUntilDayOfMonth(dayOfMonth) {
   const now = new Date();
-  now.setHours(0, 0, 0, 0);
-  const y = now.getFullYear(), m = now.getMonth();
+  const y = now.getFullYear(), m = now.getMonth(), todayD = now.getDate();
+  const todayUtc = Date.UTC(y, m, todayD);
   const lastDayThisMonth = new Date(y, m + 1, 0).getDate();
-  let target = new Date(y, m, Math.min(dayOfMonth, lastDayThisMonth));
-  if (target < now) {
+  let targetUtc = Date.UTC(y, m, Math.min(dayOfMonth, lastDayThisMonth));
+  if (targetUtc < todayUtc) {
     const lastDayNextMonth = new Date(y, m + 2, 0).getDate();
-    target = new Date(y, m + 1, Math.min(dayOfMonth, lastDayNextMonth));
+    targetUtc = Date.UTC(y, m + 1, Math.min(dayOfMonth, lastDayNextMonth));
   }
-  return Math.round((target - now) / 86400000);
+  return Math.round((targetUtc - todayUtc) / 86400000);
 }
 
 function isRecurringPaidThisMonth(r) {
@@ -546,19 +831,25 @@ function isRecurringPaidThisMonth(r) {
   if (r.lastPaidMonth === curMonth) return true;
   return state.transactions.some(tx =>
     tx.date.startsWith(curMonth) &&
-    (tx.recurringId === r.id || (tx.type === r.type && (tx.note || "").toLowerCase() === (r.name || "").toLowerCase()))
+    (tx.recurringId === r.id || (!tx.recurringId && tx.type === r.type && (tx.note || "").toLowerCase() === (r.name || "").toLowerCase()))
+  );
+}
+
+function isDebtPaidThisMonth(d) {
+  const curMonth = todayISO().slice(0, 7);
+  return state.transactions.some(tx =>
+    tx.date.startsWith(curMonth) &&
+    tx.type === "expense" &&
+    (tx.debtId === d.id || (!tx.debtId && tx.category === "Погашение долга" && (tx.note || "").toLowerCase() === (d.creditor || "").toLowerCase()))
   );
 }
 
 function getUpcomingAlerts() {
   const alerts = [];
-  const now = new Date();
-  now.setHours(0, 0, 0, 0);
 
   // 1. Вклады (<= 7 дней)
   getActiveAccounts().filter(a => a.type === "deposit" && a.endDate).forEach(a => {
-    const end = new Date(a.endDate + "T00:00:00");
-    const diff = Math.ceil((end - now) / 86400000);
+    const diff = diffDaysISO(a.endDate);
     if (diff <= 7) {
       alerts.push({
         kind: "deposit",
@@ -591,6 +882,7 @@ function getUpcomingAlerts() {
     const rem = Math.max(0, (Number(d.totalAmount) || 0) - (Number(d.paidAmount) || 0));
     if (rem <= 0) return;
     if (d.type === "installment" && d.paymentDay) {
+      if (isDebtPaidThisMonth(d)) return;
       const diff = daysUntilDayOfMonth(Number(d.paymentDay));
       if (diff <= 1) {
         alerts.push({
@@ -603,8 +895,7 @@ function getUpcomingAlerts() {
         });
       }
     } else if (d.dueDate) {
-      const end = new Date(d.dueDate + "T00:00:00");
-      const diff = Math.ceil((end - now) / 86400000);
+      const diff = diffDaysISO(d.dueDate);
       if (diff <= 1) {
         alerts.push({
           kind: "debt",
@@ -634,16 +925,15 @@ function checkBrowserNotifications() {
 }
 
 function isHabitScheduled(habit, isoDate) {
-  const d = new Date(isoDate + "T00:00:00");
   if (habit.scheduleType === "cycle") {
-    const start = new Date((habit.cycleStart || todayISO()) + "T00:00:00");
     const on = Math.max(1, Number(habit.cycleOn) || 2);
     const off = Math.max(1, Number(habit.cycleOff) || 2);
     const total = on + off;
-    const diff = Math.floor((d - start) / 86400000);
+    const diff = diffDaysISO(isoDate, habit.cycleStart || todayISO());
     const mod = ((diff % total) + total) % total;
     return mod < on;
   }
+  const d = new Date(isoDate + "T00:00:00");
   const days = habit.days || [0,1,2,3,4,5,6];
   return days.includes(d.getDay());
 }
@@ -732,7 +1022,7 @@ function getFreeMoneyStats() {
   const daysInMonth = new Date(y, m + 1, 0).getDate();
   const daysLeft = Math.max(1, daysInMonth - todayDay + 1);
   const curMonth = todayISO().slice(0, 7);
-  const monthTx = state.transactions.filter(t => t.date.startsWith(curMonth) && t.type === "expense");
+  const monthEndISO = `${curMonth}-${String(daysInMonth).padStart(2, "0")}`;
 
   const liquidAssets = getActiveAccounts()
     .filter(a => a.type !== "deposit")
@@ -740,23 +1030,20 @@ function getFreeMoneyStats() {
 
   let remainingMandatory = 0;
 
-  // Оставшиеся регулярные расходы в этом месяце
+  // Неоплаченные регулярные расходы в этом месяце (включая просроченные)
   (state.recurring || []).forEach(r => {
     if (r.type !== "expense" || isRecurringPaidThisMonth(r)) return;
-    if (Number(r.dayOfMonth) >= todayDay) {
-      remainingMandatory += convertAmount(r.amount, r.currency, base);
-    }
+    remainingMandatory += convertAmount(r.amount, r.currency, base);
   });
 
-  // Оставшиеся платежи по долгам в этом месяце
+  // Неоплаченные платежи по долгам в этом месяце (включая просроченные)
   (state.debts || []).forEach(d => {
     const rem = Math.max(0, (Number(d.totalAmount) || 0) - (Number(d.paidAmount) || 0));
     if (rem <= 0) return;
-    const alreadyPaid = monthTx.some(tx => tx.category === "Погашение долга" && (tx.note || "").toLowerCase() === (d.creditor || "").toLowerCase());
-    if (alreadyPaid) return;
-    if (d.type === "installment" && d.paymentDay && Number(d.paymentDay) >= todayDay) {
+    if (isDebtPaidThisMonth(d)) return;
+    if (d.type === "installment" && d.paymentDay) {
       remainingMandatory += convertAmount(Math.min(rem, Number(d.monthlyPayment) || rem), d.currency, base);
-    } else if (d.type === "lump" && d.dueDate && d.dueDate.startsWith(curMonth) && d.dueDate >= todayISO()) {
+    } else if (d.type === "lump" && d.dueDate && d.dueDate <= monthEndISO) {
       remainingMandatory += convertAmount(rem, d.currency, base);
     }
   });
@@ -781,11 +1068,7 @@ function render() {
 
 // --- DASHBOARD ---
 function renderDashboard() {
-  const { base, assets, debts, netWorth } = getTotalsInBase();
-  const curMonth = todayISO().slice(0, 7);
-  const monthTx = state.transactions.filter(tx => tx.date.startsWith(curMonth));
-  const mIncome = monthTx.filter(tx => tx.type === "income").reduce((s, tx) => s + convertAmount(tx.amount, tx.currency, base), 0);
-  const mExpense = monthTx.filter(tx => tx.type === "expense").reduce((s, tx) => s + convertAmount(tx.amount, tx.currency, base), 0);
+  const { base, assets } = getTotalsInBase();
 
   const t = todayISO();
   const todayHabits = state.habits.filter(h => isHabitScheduled(h, t));
@@ -824,10 +1107,10 @@ function renderDashboard() {
       </div>
     </div>
 
-    ${state.isDemo ? `
+    ${(state.isDemo || hasDemoItems(state)) ? `
       <div class="alert-banner" style="background:var(--accent-soft);border-color:var(--accent);">
-        <div><b>🧪 Демо-режим.</b> Показаны примеры данных — они <b>не попадут</b> в твою облачную базу при подключении.</div>
-        <button class="btn btn-xs btn-primary" onclick="clearDemoNow()">Начать с чистого листа</button>
+        <div><b>🧪 Демо-примеры.</b> Показаны тестовые записи — они <b>не попадут</b> в облачную базу.${hasRealUserData(state) ? " Ваши собственные записи сохранятся." : ""}</div>
+        <button class="btn btn-xs btn-primary" onclick="clearDemoNow()">${hasRealUserData(state) ? "Убрать демо-примеры" : "Начать с чистого листа"}</button>
       </div>
     ` : ""}
 
@@ -937,8 +1220,8 @@ function renderTxItem(tx) {
       </div>
       <div style="display:flex;align-items:center;gap:6px;flex-shrink:0;">
         <div style="text-align:right;">
-          <div class="${cls}" style="font-weight:700;">${sign}${fmtMoney(tx.amount, tx.currency)}</div>
-          ${convNote ? `<div class="text-muted" style="font-size:11px;">${convNote}</div>` : ""}
+          <div class="${cls} money-nowrap" style="font-weight:700;">${sign}${fmtMoney(tx.amount, tx.currency)}</div>
+          ${convNote ? `<div class="text-muted money-nowrap" style="font-size:11px;">${convNote}</div>` : ""}
         </div>
         <button class="btn btn-xs" onclick="openTxModal('${tx.id}')" title="Редактировать">✎</button>
         <button class="btn btn-xs btn-danger" onclick="deleteTx('${tx.id}')" title="Удалить">✕</button>
@@ -1000,32 +1283,34 @@ function renderFinance() {
               <button class="btn btn-sm btn-primary" onclick="openAccountModal()">+ Счёт / Вклад</button>
             </div>
           </div>
-          ${state.accounts.length ? getOrderedAccounts().map(a => {
+          ${getActiveAccounts().length ? getOrderedAccounts().map(a => {
             const isDep = a.type === "deposit";
             const isDef = a.id === defAccId;
             const depInfo = isDep && a.endDate ? ` • до ${a.endDate}${a.rate ? ` (${a.rate}%)` : ""}` : "";
             return `
-              <div class="list-item">
-                <div>
+              <div class="list-item account-row">
+                <div class="account-row-info">
                   <div style="font-weight:600;display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
                     <span>${isDep ? "🏦" : "💳"} ${esc(a.name)}</span>
                     ${isDef ? `<span class="badge badge-accent">Основной</span>` : ""}
                   </div>
                   <div class="text-muted" style="font-size:12px;">${isDep ? "Вклад" : "Счёт"}${depInfo}</div>
                 </div>
-                <div style="text-align:right;display:flex;align-items:center;gap:5px;">
+                <div class="account-row-right">
                   <div>
-                    <div style="font-weight:700;">${fmtMoney(a.balance, a.currency)}</div>
-                    ${a.currency !== base ? `<div class="text-muted" style="font-size:11.5px;">≈ ${fmtMoney(convertAmount(a.balance, a.currency, base), base)}</div>` : ""}
+                    <div class="account-balance money-nowrap" style="font-weight:700;">${fmtMoney(a.balance, a.currency)}</div>
+                    ${a.currency !== base ? `<div class="text-muted money-nowrap" style="font-size:11.5px;">≈ ${fmtMoney(convertAmount(a.balance, a.currency, base), base)}</div>` : ""}
                   </div>
-                  <button class="btn btn-xs" onclick="setDefaultAccount('${a.id}')" title="${isDef ? "Основной счёт" : "Сделать основным"}" style="${isDef ? "color:var(--amber);border-color:var(--amber);" : ""}">${isDef ? "★" : "☆"}</button>
-                  <button class="btn btn-xs" onclick="toggleArchiveAccount('${a.id}')" title="В архив (история сохранится)">📦</button>
-                  <button class="btn btn-xs" onclick="openAccountModal('${a.id}')">✎</button>
-                  <button class="btn btn-xs btn-danger" onclick="deleteAccount('${a.id}')">✕</button>
+                  <div class="account-actions">
+                    <button class="btn btn-xs" onclick="setDefaultAccount('${a.id}')" title="${isDef ? "Основной счёт" : "Сделать основным"}" aria-label="Сделать основным счётом" style="${isDef ? "color:var(--amber);border-color:var(--amber);" : ""}">${isDef ? "★" : "☆"}</button>
+                    <button class="btn btn-xs" onclick="toggleArchiveAccount('${a.id}')" title="В архив (история сохранится)" aria-label="Архивировать счёт">📦</button>
+                    <button class="btn btn-xs" onclick="openAccountModal('${a.id}')" aria-label="Редактировать счёт">✎</button>
+                    <button class="btn btn-xs btn-danger" onclick="deleteAccount('${a.id}')" aria-label="Удалить счёт">✕</button>
+                  </div>
                 </div>
               </div>
             `;
-          }).join("") : `<div class="empty-state">Добавьте первый счёт или вклад</div>`}
+          }).join("") : `<div class="empty-state">${state.accounts.length ? "Все счета в архиве — верните нужный из архива или создайте новый" : "Добавьте первый счёт или вклад"}</div>`}
           ${showArchivedAccounts && state.accounts.some(a => a.archived) ? `
             <div style="margin-top:14px;padding-top:12px;border-top:1px dashed var(--border);">
               <div class="kpi-label" style="margin-bottom:8px;">📦 Архивные счета и закрытые вклады (не участвуют в балансе)</div>
@@ -1093,6 +1378,7 @@ function renderFinance() {
       </div>
     `;
   } else if (financeTab === "recurring") {
+    const todayDay = new Date().getDate();
     tabBody = `
       <div class="card">
         <div class="card-header">
@@ -1103,17 +1389,23 @@ function renderFinance() {
           const acc = state.accounts.find(a => a.id === r.accountId);
           const daysLeft = daysUntilDayOfMonth(Number(r.dayOfMonth));
           const isPaid = isRecurringPaidThisMonth(r);
+          const isOverdueThisMonth = !isPaid && Number(r.dayOfMonth) < todayDay;
+          const dateMeta = isPaid
+            ? `${r.dayOfMonth}-го числа`
+            : isOverdueThisMonth
+              ? `был ${r.dayOfMonth}-го числа`
+              : `${r.dayOfMonth}-го числа (через ${daysLeft} дн.)`;
           return `
             <div class="list-item" style="${isPaid ? "background:var(--green-soft);margin:0 -10px;padding:11px 10px;border-radius:10px;border-bottom-color:transparent;" : ""}">
               <div>
                 <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
                   <strong>${esc(r.name)}</strong>
-                  ${isPaid ? `<span class="badge badge-green">✓ Проведён в этом месяце</span>` : ""}
+                  ${isPaid ? `<span class="badge badge-green">✓ Проведён в этом месяце</span>` : isOverdueThisMonth ? `<span class="badge badge-red">Просрочен в этом мес.</span>` : ""}
                 </div>
-                <div class="text-muted" style="font-size:12px;">${r.dayOfMonth}-го числа${isPaid ? "" : ` (через ${daysLeft} дн.)`} • ${esc(r.category)} • ${acc ? esc(acc.name) : "—"}</div>
+                <div class="text-muted" style="font-size:12px;">${dateMeta} • ${esc(r.category)} • ${acc ? esc(acc.name) : "—"}</div>
               </div>
-              <div style="display:flex;align-items:center;gap:8px;">
-                <span class="${r.type === "income" ? "text-green" : "text-red"}" style="font-weight:700;">
+              <div style="display:flex;align-items:center;gap:8px;flex-shrink:0;">
+                <span class="${r.type === "income" ? "text-green" : "text-red"} money-nowrap" style="font-weight:700;">
                   ${r.type === "income" ? "+" : "−"}${fmtMoney(r.amount, r.currency)}
                 </span>
                 ${isPaid
@@ -1240,19 +1532,35 @@ function filterTransactionsList(list) {
   });
 }
 
-function renderFinanceHistory() {
+function renderFinanceHistoryResults() {
   const base = state.settings.baseCurrency;
-  const monthsSet = [...new Set(state.transactions.map(t => t.date.slice(0, 7)))].sort().reverse();
-  const categoriesSet = [...new Set(state.transactions.map(t => (t.category || "").trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b, "ru"));
   const filtered = filterTransactionsList(getOrderedTransactions());
-
   const sumInc = filtered.filter(t => t.type === "income").reduce((s, t) => s + convertAmount(t.amount, t.currency, base), 0);
   const sumExp = filtered.filter(t => t.type === "expense").reduce((s, t) => s + convertAmount(t.amount, t.currency, base), 0);
+  return {
+    count: filtered.length,
+    html: `
+      <div style="display:flex;gap:14px;flex-wrap:wrap;padding:10px 12px;border-radius:10px;background:var(--bg);border:1px solid var(--border);margin-bottom:14px;font-size:13px;">
+        <span>Найдено: <b>${filtered.length}</b></span>
+        <span class="text-green">Доходы: <b>+${fmtMoney(sumInc, base)}</b></span>
+        <span class="text-red">Расходы: <b>−${fmtMoney(sumExp, base)}</b></span>
+        <span>Сальдо: <b>${fmtMoney(sumInc - sumExp, base)}</b></span>
+      </div>
+
+      ${filtered.length ? filtered.map(renderTxItem).join("") : `<div class="empty-state">По выбранным фильтрам операций нет</div>`}
+    `
+  };
+}
+
+function renderFinanceHistory() {
+  const monthsSet = [...new Set(state.transactions.map(t => t.date.slice(0, 7)))].sort().reverse();
+  const categoriesSet = [...new Set(state.transactions.map(t => (t.category || "").trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b, "ru"));
+  const res = renderFinanceHistoryResults();
 
   return `
     <div class="card">
       <div class="card-header">
-        <h2 class="card-title">📜 Полная история операций (${filtered.length})</h2>
+        <h2 class="card-title">📜 Полная история операций (<span id="history-count">${res.count}</span>)</h2>
         <div style="display:flex;gap:8px;flex-wrap:wrap;">
           <button class="btn btn-sm" onclick="exportTransactionsCSV(true)">⬇️ Экспорт CSV</button>
           <button class="btn btn-sm btn-primary" onclick="openTxModal()">+ Операция</button>
@@ -1295,23 +1603,25 @@ function renderFinanceHistory() {
       ` : ""}
 
       <div style="margin-bottom:12px;">
-        <input value="${esc(historyFilter.query)}" placeholder="Поиск по заметке или категории..." oninput="setHistoryFilter('query', this.value)" />
+        <input id="history-search-input" value="${esc(historyFilter.query)}" placeholder="Поиск по заметке или категории..." oninput="setHistoryFilter('query', this.value)" />
       </div>
 
-      <div style="display:flex;gap:14px;flex-wrap:wrap;padding:10px 12px;border-radius:10px;background:var(--bg);border:1px solid var(--border);margin-bottom:14px;font-size:13px;">
-        <span>Найдено: <b>${filtered.length}</b></span>
-        <span class="text-green">Доходы: <b>+${fmtMoney(sumInc, base)}</b></span>
-        <span class="text-red">Расходы: <b>−${fmtMoney(sumExp, base)}</b></span>
-        <span>Сальдо: <b>${fmtMoney(sumInc - sumExp, base)}</b></span>
-      </div>
-
-      ${filtered.length ? filtered.map(renderTxItem).join("") : `<div class="empty-state">По выбранным фильтрам операций нет</div>`}
+      <div id="history-results">${res.html}</div>
     </div>
   `;
 }
 
+function fmtCompactAxis(val) {
+  const n = Math.round(val);
+  if (n >= 1000000) return (n / 1000000).toFixed(n >= 10000000 ? 0 : 1).replace(/\.0$/, "") + "M";
+  if (n >= 10000) return Math.round(n / 1000) + "k";
+  if (n >= 1000) return (n / 1000).toFixed(1).replace(/\.0$/, "") + "k";
+  return String(n);
+}
+
 function renderFinanceAnalytics() {
   const base = state.settings.baseCurrency;
+  if (!/^\d{4}-\d{2}$/.test(analyticsMonth || "")) analyticsMonth = todayISO().slice(0, 7);
 
   // 1. Структура расходов за выбранный месяц
   const catMap = {};
@@ -1337,6 +1647,8 @@ function renderFinanceAnalytics() {
     offsetAcc += len;
     return seg;
   }).join("");
+  const totalDonutStr = fmtMoney(totalMonthExp, base);
+  const donutFontSize = totalDonutStr.length > 13 ? "10" : totalDonutStr.length > 10 ? "11.5" : "13.5";
 
   // 2. 6-month bar chart
   const months = [];
@@ -1375,10 +1687,10 @@ function renderFinanceAnalytics() {
 
   const yTicks = [0, 0.25, 0.5, 0.75, 1].map(p => {
     const y = padT + chartH - p * chartH;
-    const val = Math.round(maxVal * p);
+    const val = maxVal * p;
     return `
       <line x1="${padL}" y1="${y}" x2="${W - padR}" y2="${y}" stroke="var(--border)" stroke-dasharray="3,3" />
-      <text x="${padL - 8}" y="${y + 4}" text-anchor="end" fill="var(--text-muted)" font-size="10">${val >= 1000 ? (val / 1000).toFixed(0) + "k" : val}</text>
+      <text x="${padL - 8}" y="${y + 4}" text-anchor="end" fill="var(--text-muted)" font-size="10">${fmtCompactAxis(val)}</text>
     `;
   }).join("");
 
@@ -1454,7 +1766,7 @@ function renderFinanceAnalytics() {
                 <circle cx="95" cy="95" r="${R}" fill="none" stroke="var(--bg-hover)" stroke-width="24" />
                 ${donutSegs}
                 <text x="95" y="90" text-anchor="middle" fill="var(--text-muted)" font-size="11">Расходы</text>
-                <text x="95" y="109" text-anchor="middle" fill="var(--text)" font-size="13.5" font-weight="700">${fmtMoney(totalMonthExp, base)}</text>
+                <text x="95" y="109" text-anchor="middle" fill="var(--text)" font-size="${donutFontSize}" font-weight="700">${totalDonutStr}</text>
               </svg>
             </div>
             <div class="stack" style="gap:10px;">
@@ -1487,7 +1799,7 @@ function renderFinanceAnalytics() {
             <span style="color:var(--accent);">■ Накопления</span>
           </div>
         </div>
-        <div class="chart-wrap">
+        <div class="chart-wrap chart-wrap-wide">
           <svg class="svg-chart" viewBox="0 0 ${W} ${H}">${yTicks}${bars}</svg>
         </div>
         <div style="margin-top:14px;overflow-x:auto;">
@@ -1518,7 +1830,7 @@ function renderFinanceAnalytics() {
 }
 
 // --- HABITS ---
-function renderHabitRow(h, iso) {
+function renderHabitRow(h, iso, isOffDay = false) {
   const val = (h.logs && h.logs[iso]) || 0;
   const done = isHabitDone(h, iso);
   const streak = getHabitStreak(h);
@@ -1530,30 +1842,33 @@ function renderHabitRow(h, iso) {
   if (h.type === "counter") {
     control = `
       <div class="counter-box">
-        <button class="counter-btn" onclick="stepHabit('${h.id}','${iso}',-1)">−</button>
-        <span style="min-width:74px;text-align:center;font-weight:600;color:${done ? "var(--green)" : "var(--text)"};">
+        <button class="counter-btn" onclick="stepHabit('${h.id}','${iso}',-1)" aria-label="Уменьшить">−</button>
+        <span class="money-nowrap" style="min-width:74px;text-align:center;font-weight:600;color:${done ? "var(--green)" : "var(--text)"};">
           ${val} / ${h.target} ${esc(h.unit || "")}
         </span>
-        <button class="counter-btn" onclick="stepHabit('${h.id}','${iso}',1)">+</button>
+        <button class="counter-btn" onclick="stepHabit('${h.id}','${iso}',1)" aria-label="Увеличить">+</button>
       </div>
     `;
   } else {
-    control = `<button class="habit-check ${done ? "done" : ""}" onclick="toggleHabit('${h.id}','${iso}')">✓</button>`;
+    control = `<button class="habit-check ${done ? "done" : ""}" onclick="toggleHabit('${h.id}','${iso}')" aria-label="Отметить выполнение">✓</button>`;
   }
 
   return `
-    <div class="list-item">
-      <div style="display:flex;align-items:center;gap:10px;min-width:0;">
-        <span style="font-size:20px;">${h.emoji || "⚡"}</span>
-        <div style="min-width:0;">
+    <div class="list-item habit-row">
+      <div class="habit-row-info">
+        <span style="font-size:20px;flex-shrink:0;">${esc(h.emoji || "⚡")}</span>
+        <div style="min-width:0;flex:1;">
           <div style="font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(h.name)}</div>
           <div class="text-muted" style="font-size:12px;">${schedLabel} • 🔥 Серия: <b>${streak}</b></div>
+          ${isOffDay ? `<div class="habit-off-note">Выходной по графику • можно отметить дополнительно</div>` : ""}
         </div>
       </div>
-      <div style="display:flex;align-items:center;gap:8px;flex-shrink:0;">
+      <div class="habit-row-actions">
         ${control}
-        <button class="btn btn-xs" onclick="openHabitModal('${h.id}')" title="Редактировать">✎</button>
-        <button class="btn btn-xs btn-danger" onclick="deleteHabit('${h.id}')" title="Удалить">✕</button>
+        <div style="display:flex;align-items:center;gap:6px;flex-shrink:0;">
+          <button class="btn btn-xs" onclick="openHabitModal('${h.id}')" title="Редактировать" aria-label="Редактировать привычку">✎</button>
+          <button class="btn btn-xs btn-danger" onclick="deleteHabit('${h.id}')" title="Удалить" aria-label="Удалить привычку">✕</button>
+        </div>
       </div>
     </div>
   `;
@@ -1707,9 +2022,8 @@ function renderHabits() {
         </div>
         ${state.habits.length ? state.habits.map(h => {
           const sched = isHabitScheduled(h, habitDate);
-          return `<div style="${sched ? "" : "opacity:0.55;"}">
-            ${!sched ? `<div style="font-size:11px;color:var(--text-muted);margin-bottom:-6px;">Выходной по графику (можно отметить дополнительно)</div>` : ""}
-            ${renderHabitRow(h, habitDate)}
+          return `<div style="${sched ? "" : "opacity:0.6;"}">
+            ${renderHabitRow(h, habitDate, !sched)}
           </div>`;
         }).join("") : `<div class="empty-state">Создайте первую привычку</div>`}
       </div>
@@ -1730,8 +2044,8 @@ function renderHabits() {
           </div>
         </div>
         <div style="display:flex;gap:8px;align-items:center;">
-          <input id="day-note-input" maxlength="100" value="${esc(checkin.note || "")}" placeholder="Коротко о дне (до 100 символов)..."
-            oninput="document.getElementById('day-note-counter').textContent = this.value.length + ' / 100'"
+          <input id="day-note-input" data-iso="${habitDate}" maxlength="100" value="${esc(checkin.note || "")}" placeholder="Коротко о дне (до 100 символов)..."
+            oninput="onDayNoteInput('${habitDate}', this.value)"
             onkeydown="if(event.key==='Enter'){saveDayNote('${habitDate}');}" />
           <button class="btn btn-primary" onclick="saveDayNote('${habitDate}')">Сохранить</button>
         </div>
@@ -1777,42 +2091,68 @@ function renderHabits() {
 }
 
 // --- WORKOUTS & BODY ---
+function parseLoadKg(loadStr) {
+  if (!loadStr) return 0;
+  const m = String(loadStr).match(/(\d+(?:[.,]\d+)?)\s*(?:кг|kg)(?![а-яёa-z])/i);
+  return m ? (parseFloat(m[1].replace(",", ".")) || 0) : 0;
+}
+
 function renderWorkouts() {
   const sortedMetrics = [...state.bodyMetrics].sort((a, b) => a.date.localeCompare(b.date));
   const allExNames = [...new Set(state.workouts.flatMap(w => w.exercises.map(e => e.name)))];
-  if (!selectedExercise && allExNames.length) selectedExercise = allExNames[0];
+  if ((!selectedExercise || !allExNames.includes(selectedExercise)) && allExNames.length) {
+    selectedExercise = allExNames[0];
+  } else if (!allExNames.length) {
+    selectedExercise = "";
+  }
 
   const targetW = state.settings && state.settings.targetWeight ? Number(state.settings.targetWeight) : null;
   const weightSvg = renderLineChart(
     sortedMetrics.map(m => ({ label: m.date.slice(5), value: Number(m.weight), tip: `${m.date}: ${m.weight} кг${m.fat ? `, жир ${m.fat}%` : ""}` })),
-    "var(--cyan)", "кг", targetW
+    "var(--cyan)", "кг", targetW, false
   );
 
-  // Compute Personal Records (PR) chronologically by exercise volume (sets * reps)
+  // Compute Personal Records (PR) chronologically by exercise volume (and weight kg if specified)
   const prMap = {};
   const prKeys = new Set();
   [...state.workouts].sort((a, b) => a.date.localeCompare(b.date) || (a.updatedAt || 0) - (b.updatedAt || 0)).forEach(w => {
     (w.exercises || []).forEach((e, idx) => {
       const key = (e.name || "").trim().toLowerCase();
       if (!key) return;
-      const vol = (Number(e.sets) || 1) * (Number(e.reps) || 1);
-      if (prMap[key] !== undefined && vol > prMap[key]) {
+      const kg = parseLoadKg(e.load);
+      const baseVol = (Number(e.sets) || 1) * (Number(e.reps) || 1);
+      const score = kg > 0 ? baseVol * kg : baseVol;
+      const prKey = key + (kg > 0 ? ":kg" : (e.unit === "sec" ? ":sec" : ":reps"));
+      if (prMap[prKey] !== undefined && score > prMap[prKey]) {
         prKeys.add(`${w.id}:${idx}`);
       }
-      if (prMap[key] === undefined || vol > prMap[key]) {
-        prMap[key] = vol;
+      if (prMap[prKey] === undefined || score > prMap[prKey]) {
+        prMap[prKey] = score;
       }
     });
   });
 
-  const exPoints = [];
-  [...state.workouts].sort((a, b) => a.date.localeCompare(b.date)).forEach(w => {
-    w.exercises.filter(e => e.name === selectedExercise).forEach(e => {
-      const vol = (Number(e.sets) || 1) * (Number(e.reps) || 1);
-      exPoints.push({ label: w.date.slice(5), value: vol, tip: `${w.date}: ${e.sets}×${e.reps} (${vol} повт.) ${e.load || ""}` });
+  const sortedWorkoutsAsc = [...state.workouts].sort((a, b) => a.date.localeCompare(b.date) || (a.updatedAt || 0) - (b.updatedAt || 0));
+  let latestEx = null;
+  const exEntries = [];
+  sortedWorkoutsAsc.forEach(w => {
+    (w.exercises || []).filter(e => e.name === selectedExercise).forEach(e => {
+      latestEx = e;
+      exEntries.push({ w, e });
     });
   });
-  const exSvg = renderLineChart(exPoints, "var(--accent)", "повт.");
+  const exUnit = latestEx && latestEx.unit === "sec" ? "сек." : "повт.";
+  const exPoints = exEntries.map(({ w, e }) => {
+    const vol = (Number(e.sets) || 1) * (Number(e.reps) || 1);
+    const uShort = e.unit === "sec" ? "с" : "";
+    const uFull = e.unit === "sec" ? "сек." : "повт.";
+    return {
+      label: w.date.slice(5),
+      value: vol,
+      tip: `${w.date}: ${e.sets}×${e.reps}${uShort} (${vol} ${uFull}) ${e.load || ""}`.trim()
+    };
+  });
+  const exSvg = renderLineChart(exPoints, "var(--accent)", exUnit, null, true);
 
   return `
     <div class="page-header">
@@ -1909,7 +2249,7 @@ function renderWorkouts() {
   `;
 }
 
-function renderLineChart(points, color, unit, targetValue = null) {
+function renderLineChart(points, color, unit, targetValue = null, isInteger = false) {
   if (!points.length) return "";
   const W = 520, H = 190, padL = 44, padR = 16, padT = 18, padB = 28;
   const cw = W - padL - padR, ch = H - padT - padB;
@@ -1917,7 +2257,21 @@ function renderLineChart(points, color, unit, targetValue = null) {
   if (targetValue !== null && !isNaN(targetValue)) vals.push(targetValue);
   const minV = Math.min(...vals), maxV = Math.max(...vals);
   const span = maxV - minV || 1;
-  const lo = Math.max(0, minV - span * 0.15), hi = maxV + span * 0.15;
+  let lo, hi;
+  if (isInteger) {
+    const pad = Math.max(1, span * 0.15);
+    lo = Math.max(0, Math.floor(minV - pad));
+    hi = Math.ceil(maxV + pad);
+    if (hi <= lo) hi = lo + 2;
+  } else {
+    lo = Math.max(0, minV - span * 0.15);
+    hi = maxV + span * 0.15;
+  }
+  const fmtTick = (v) => isInteger ? String(Math.round(v)) : v.toFixed(1);
+  const midVal = (lo + hi) / 2;
+  const midLabel = isInteger
+    ? (Math.round(midVal) !== lo && Math.round(midVal) !== hi ? String(Math.round(midVal)) : "")
+    : midVal.toFixed(1);
 
   const coords = points.map((p, i) => {
     const x = points.length === 1 ? padL + cw / 2 : padL + (i / (points.length - 1)) * cw;
@@ -1934,19 +2288,28 @@ function renderLineChart(points, color, unit, targetValue = null) {
     `;
   }
 
+  const labelStep = points.length > 7 ? Math.ceil((points.length - 1) / 6) : 1;
+  const shouldShowX = (i) => {
+    if (points.length <= 7) return true;
+    if (i === 0 || i === points.length - 1) return true;
+    return i % labelStep === 0 && (points.length - 1 - i) >= Math.ceil(labelStep / 2);
+  };
+
   const poly = coords.map(c => `${c.x},${c.y}`).join(" ");
   return `
     <div class="chart-wrap">
       <svg class="svg-chart" viewBox="0 0 ${W} ${H}">
         <line x1="${padL}" y1="${padT}" x2="${W - padR}" y2="${padT}" stroke="var(--border)" stroke-dasharray="3,3" />
-        <text x="${padL - 6}" y="${padT + 4}" text-anchor="end" fill="var(--text-muted)" font-size="10">${hi.toFixed(1)}</text>
+        <text x="${padL - 6}" y="${padT + 4}" text-anchor="end" fill="var(--text-muted)" font-size="10">${fmtTick(hi)}</text>
+        <line x1="${padL}" y1="${padT + ch / 2}" x2="${W - padR}" y2="${padT + ch / 2}" stroke="var(--border)" stroke-dasharray="3,3" opacity="0.7" />
+        ${midLabel ? `<text x="${padL - 6}" y="${padT + ch / 2 + 4}" text-anchor="end" fill="var(--text-muted)" font-size="10">${midLabel}</text>` : ""}
         <line x1="${padL}" y1="${padT + ch}" x2="${W - padR}" y2="${padT + ch}" stroke="var(--border)" />
-        <text x="${padL - 6}" y="${padT + ch + 4}" text-anchor="end" fill="var(--text-muted)" font-size="10">${lo.toFixed(1)}</text>
+        <text x="${padL - 6}" y="${padT + ch + 4}" text-anchor="end" fill="var(--text-muted)" font-size="10">${fmtTick(lo)}</text>
         ${targetLine}
         ${coords.length > 1 ? `<polyline fill="none" stroke="${color}" stroke-width="2.5" points="${poly}" />` : ""}
-        ${coords.map(c => `
+        ${coords.map((c, i) => `
           <circle cx="${c.x}" cy="${c.y}" r="4.5" fill="${color}"><title>${esc(c.tip)}</title></circle>
-          <text x="${c.x}" y="${H - 8}" text-anchor="middle" fill="var(--text-muted)" font-size="10">${c.label}</text>
+          ${shouldShowX(i) ? `<text x="${c.x}" y="${H - 8}" text-anchor="middle" fill="var(--text-muted)" font-size="10">${c.label}</text>` : ""}
         `).join("")}
       </svg>
     </div>
@@ -1954,26 +2317,38 @@ function renderLineChart(points, color, unit, targetValue = null) {
 }
 
 // --- SLEEP TRACKER ---
+function avgClockTime(hhmmList) {
+  if (!hhmmList || !hhmmList.length) return "—";
+  let sumSin = 0, sumCos = 0, count = 0;
+  hhmmList.forEach(str => {
+    if (!str || !str.includes(":")) return;
+    const [h, m] = str.split(":").map(Number);
+    if (isNaN(h) || isNaN(m)) return;
+    const angle = ((h * 60 + m) / 1440) * 2 * Math.PI;
+    sumSin += Math.sin(angle);
+    sumCos += Math.cos(angle);
+    count++;
+  });
+  if (!count || (Math.abs(sumSin) < 1e-9 && Math.abs(sumCos) < 1e-9)) return "—";
+  let avgAngle = Math.atan2(sumSin, sumCos);
+  if (avgAngle < 0) avgAngle += 2 * Math.PI;
+  const totalMin = Math.round((avgAngle / (2 * Math.PI)) * 1440) % 1440;
+  return `${String(Math.floor(totalMin / 60)).padStart(2, "0")}:${String(totalMin % 60).padStart(2, "0")}`;
+}
+
 function renderSleep() {
+  if (!/^\d{4}-\d{2}$/.test(sleepMonth || "")) sleepMonth = todayISO().slice(0, 7);
   const [yr, mo] = sleepMonth.split("-").map(Number);
   const daysInMonth = new Date(yr, mo, 0).getDate();
   const monthLogs = state.sleepLogs.filter(s => s.date.startsWith(sleepMonth));
 
   const avgDur = monthLogs.length
     ? monthLogs.reduce((s, l) => s + calcSleepDurationMin(l.bedtime, l.waketime), 0) / monthLogs.length : 0;
-  const avgBedAxis = monthLogs.length
-    ? monthLogs.reduce((s, l) => s + timeToSleepAxisMin(l.bedtime), 0) / monthLogs.length : null;
-  const avgWakeAxis = monthLogs.length
-    ? monthLogs.reduce((s, l) => s + timeToSleepAxisMin(l.waketime), 0) / monthLogs.length : null;
+  const avgBedStr = avgClockTime(monthLogs.map(l => l.bedtime));
+  const avgWakeStr = avgClockTime(monthLogs.map(l => l.waketime));
   const ratedLogs = monthLogs.filter(l => l.quality);
   const avgQual = ratedLogs.length
     ? (ratedLogs.reduce((s, l) => s + Number(l.quality), 0) / ratedLogs.length).toFixed(1) : null;
-
-  const axisToHHMM = (ax) => {
-    if (ax === null) return "—";
-    const total = Math.round((ax + 721) % 1440);
-    return `${String(Math.floor(total / 60)).padStart(2, "0")}:${String(total % 60).padStart(2, "0")}`;
-  };
 
   const W = 780, H = 310, padL = 52, padR = 16, padT = 18, padB = 34;
   const cw = W - padL - padR, ch = H - padT - padB;
@@ -2019,13 +2394,13 @@ function renderSleep() {
       if (wakeAx >= bedAx) {
         const yTop = padT + ch - (wakeAx / 1439) * ch;
         const yBot = padT + ch - (bedAx / 1439) * ch;
-        barsSvg += `<rect x="${cx - barW / 2}" y="${yTop}" width="${barW}" height="${Math.max(4, yBot - yTop)}" rx="4" fill="${color}" style="cursor:pointer;" onmousemove="showSleepTip(event,'${tipData}')" onmouseleave="hideSleepTip()" onclick="showSleepTip(event,'${tipData}')"></rect>`;
+        barsSvg += `<rect x="${cx - barW / 2}" y="${yTop}" width="${barW}" height="${Math.max(4, yBot - yTop)}" rx="4" fill="${color}" style="cursor:pointer;" data-tip="${tipData}" onmousemove="showSleepTip(event,this.dataset.tip)" onmouseleave="hideSleepTip()" onclick="showSleepTip(event,this.dataset.tip)"></rect>`;
       } else {
         const y1Top = padT, y1Bot = padT + ch - (bedAx / 1439) * ch;
         const y2Top = padT + ch - (wakeAx / 1439) * ch, y2Bot = padT + ch;
         barsSvg += `
-          <rect x="${cx - barW / 2}" y="${y1Top}" width="${barW}" height="${Math.max(3, y1Bot - y1Top)}" rx="3" fill="${color}" onmousemove="showSleepTip(event,'${tipData}')" onmouseleave="hideSleepTip()"></rect>
-          <rect x="${cx - barW / 2}" y="${y2Top}" width="${barW}" height="${Math.max(3, y2Bot - y2Top)}" rx="3" fill="${color}" onmousemove="showSleepTip(event,'${tipData}')" onmouseleave="hideSleepTip()"></rect>
+          <rect x="${cx - barW / 2}" y="${y1Top}" width="${barW}" height="${Math.max(3, y1Bot - y1Top)}" rx="3" fill="${color}" data-tip="${tipData}" onmousemove="showSleepTip(event,this.dataset.tip)" onmouseleave="hideSleepTip()" onclick="showSleepTip(event,this.dataset.tip)"></rect>
+          <rect x="${cx - barW / 2}" y="${y2Top}" width="${barW}" height="${Math.max(3, y2Bot - y2Top)}" rx="3" fill="${color}" data-tip="${tipData}" onmousemove="showSleepTip(event,this.dataset.tip)" onmouseleave="hideSleepTip()" onclick="showSleepTip(event,this.dataset.tip)"></rect>
         `;
       }
     }
@@ -2056,12 +2431,12 @@ function renderSleep() {
       </div>
       <div class="card">
         <div class="kpi-label">Средний отбой</div>
-        <div class="kpi-value">${axisToHHMM(avgBedAxis)}</div>
+        <div class="kpi-value">${avgBedStr}</div>
         <div class="kpi-sub">Время засыпания</div>
       </div>
       <div class="card">
         <div class="kpi-label">Средний подъём</div>
-        <div class="kpi-value">${axisToHHMM(avgWakeAxis)}</div>
+        <div class="kpi-value">${avgWakeStr}</div>
         <div class="kpi-sub">Время пробуждения</div>
       </div>
     </div>
@@ -2075,7 +2450,7 @@ function renderSleep() {
           <span style="color:var(--amber);">■ &lt; 6ч</span>
         </div>
       </div>
-      <div class="chart-wrap">
+      <div class="chart-wrap chart-wrap-wide">
         <svg class="svg-chart" viewBox="0 0 ${W} ${H}">${yGrid}${barsSvg}</svg>
       </div>
     </div>
@@ -2103,6 +2478,7 @@ function renderSleep() {
 // --- CROSS-ANALYTICS & MONTHLY REVIEW (ИНСАЙТЫ) ---
 function renderInsights() {
   const base = state.settings.baseCurrency;
+  if (!/^\d{4}-\d{2}$/.test(insightsMonth || "")) insightsMonth = todayISO().slice(0, 7);
   const m = insightsMonth;
 
   // ========== 1. ИТОГИ МЕСЯЦА ==========
@@ -2179,10 +2555,12 @@ function renderInsights() {
   const avgLowSleep = avgArr(sleepBuckets.low.ratings);
   let sleepInsightText = "";
   if (avgGoodSleep !== null && avgLowSleep !== null) {
-    const diff = (avgGoodSleep - avgLowSleep).toFixed(1);
-    sleepInsightText = diff > 0
-      ? `В дни со сном ≥ 7ч твоя оценка дня в среднем выше на <b>+${diff}</b> балла по сравнению с недосыпом (&lt; 6ч).`
-      : `Существенной разницы между недосыпом и сном ≥ 7ч пока не выявлено (${diff} балла).`;
+    const rawDiff = avgGoodSleep - avgLowSleep;
+    const diffNum = Math.round(rawDiff * 10) / 10;
+    const diffStr = Math.abs(diffNum) < 0.05 ? "0.0" : diffNum.toFixed(1);
+    sleepInsightText = diffNum > 0
+      ? `В дни со сном ≥ 7ч твоя оценка дня в среднем выше на <b>+${diffStr}</b> балла по сравнению с недосыпом (&lt; 6ч).`
+      : `Существенной разницы между недосыпом и сном ≥ 7ч пока не выявлено (${diffStr} балла).`;
   } else if (sleepPairsCount > 0) {
     sleepInsightText = `Собрано ${sleepPairsCount} совпадений сна и оценки дня. Записывай сон и оценку дня чаще для точного сравнения всех диапазонов.`;
   }
@@ -2312,7 +2690,7 @@ function renderInsights() {
                 return `
                   <div style="padding-bottom:10px;border-bottom:1px solid var(--border);">
                     <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:4px;flex-wrap:wrap;">
-                      <span>${hc.emoji} <b>${esc(hc.name)}</b></span>
+                      <span>${esc(hc.emoji || "⚡")} <b>${esc(hc.name)}</b></span>
                       ${badge}
                     </div>
                     <div style="display:flex;justify-content:space-between;font-size:12px;color:var(--text-muted);flex-wrap:wrap;gap:6px;">
@@ -2368,6 +2746,8 @@ window.toggleFab = function(force = null) {
 
 // Navigation
 window.goPage = function(page) {
+  flushUnsavedDayNote();
+  if (window.hideSleepTip) window.hideSleepTip();
   currentPage = page;
   document.querySelectorAll(".nav-btn, .mobile-nav-btn").forEach(b => b.classList.toggle("active", b.dataset.page === page));
   render();
@@ -2381,12 +2761,14 @@ window.toggleTheme = function() {
   document.documentElement.dataset.theme = next;
   localStorage.setItem(THEME_KEY, next);
   document.getElementById("meta-theme-color").content = next === "dark" ? "#0f1117" : "#f3f5fa";
+  applyAccent(localStorage.getItem(ACCENT_KEY) || "indigo");
 };
 const savedTheme = localStorage.getItem(THEME_KEY);
 if (savedTheme) {
   document.documentElement.dataset.theme = savedTheme;
   document.getElementById("meta-theme-color").content = savedTheme === "dark" ? "#0f1117" : "#f3f5fa";
 }
+applyAccent(localStorage.getItem(ACCENT_KEY) || "indigo");
 
 function updatePrivacyUI() {
   const icon = privacyMode ? "🙈" : "👁";
@@ -2414,8 +2796,21 @@ window.requestNotifPermission = async function() {
 
 // --- Finance actions ---
 window.setFinanceTab = (t) => { financeTab = t; render(); };
-window.setAnalyticsMonth = (m) => { analyticsMonth = m; render(); };
-window.setHistoryFilter = (key, val) => { historyFilter[key] = val; render(); };
+window.setAnalyticsMonth = (m) => { analyticsMonth = /^\d{4}-\d{2}$/.test(m || "") ? m : todayISO().slice(0, 7); render(); };
+window.setHistoryFilter = (key, val) => {
+  historyFilter[key] = val;
+  if (key === "query") {
+    const container = document.getElementById("history-results");
+    const countEl = document.getElementById("history-count");
+    if (container) {
+      const res = renderFinanceHistoryResults();
+      container.innerHTML = res.html;
+      if (countEl) countEl.textContent = res.count;
+      return;
+    }
+  }
+  render();
+};
 window.changeBaseCurrency = (c) => { state.settings.baseCurrency = c; state.settingsUpdatedAt = Date.now(); saveState(); };
 
 window.openAccountModal = function(editId = null) {
@@ -2454,15 +2849,20 @@ window.openAccountModal = function(editId = null) {
 
 window.saveAccount = function(e, editId) {
   e.preventDefault();
+  const existing = editId ? state.accounts.find(a => a.id === editId) : null;
+  const now = Date.now();
+  const newBalance = roundMoney(document.getElementById("acc-bal").value);
   const obj = {
     id: editId || uid(),
     name: document.getElementById("acc-name").value.trim(),
     type: document.getElementById("acc-type").value,
     currency: document.getElementById("acc-cur").value,
-    balance: Number(document.getElementById("acc-bal").value) || 0,
+    balance: newBalance,
+    archived: existing ? Boolean(existing.archived) : false,
+    balanceEditedAt: (!existing || roundMoney(existing.balance) !== newBalance) ? now : (existing.balanceEditedAt || 0),
     endDate: document.getElementById("acc-end").value || "",
     rate: Number(document.getElementById("acc-rate").value) || 0,
-    updatedAt: Date.now()
+    updatedAt: now
   };
   if (editId) state.accounts = state.accounts.map(a => a.id === editId ? obj : a);
   else state.accounts.push(obj);
@@ -2478,11 +2878,27 @@ window.deleteAccount = function(id) {
 };
 
 window.openTxModal = function(editId = null) {
-  if (!state.accounts.length) return alert("Сначала создайте хотя бы один счёт.");
   const tx = editId ? state.transactions.find(t => t.id === editId) : null;
-  const orderedAccs = getOrderedAccounts();
-  const defAcc = orderedAccs[0];
-  const selAccId = tx ? tx.accountId : defAcc.id;
+  const activeAccs = getOrderedAccounts();
+  if (!tx && !activeAccs.length) {
+    return alert("Нет активных счетов. Создайте счёт или верните существующий из архива.");
+  }
+  const accOptions = [...activeAccs];
+  if (tx && tx.accountId && !accOptions.some(a => a.id === tx.accountId)) {
+    const oldAcc = state.accounts.find(a => a.id === tx.accountId);
+    if (oldAcc) accOptions.push(oldAcc);
+  }
+  const toAccOptions = [...activeAccs];
+  if (tx && tx.toAccountId && !toAccOptions.some(a => a.id === tx.toAccountId)) {
+    const oldToAcc = state.accounts.find(a => a.id === tx.toAccountId);
+    if (oldToAcc) toAccOptions.push(oldToAcc);
+  }
+  if (!accOptions.length) {
+    return alert("Нет доступных счетов для редактирования операции.");
+  }
+  const defAcc = activeAccs[0] || accOptions[0];
+  const selAccId = tx ? (accOptions.some(a => a.id === tx.accountId) ? tx.accountId : defAcc.id) : defAcc.id;
+  const selToAccId = tx?.toAccountId || (toAccOptions.find(a => a.id !== selAccId)?.id || toAccOptions[0]?.id || "");
   const selCur = tx ? tx.currency : defAcc.currency;
   const selType = tx ? tx.type : "expense";
   const isTransfer = selType === "transfer";
@@ -2496,7 +2912,7 @@ window.openTxModal = function(editId = null) {
       <div class="form-row">
         <div class="field">
           <label>Тип</label>
-          <select id="tx-type" onchange="const tr=this.value==='transfer';document.getElementById('tx-to-wrap').style.display=tr?'block':'none';document.getElementById('tx-cat-wrap').style.display=tr?'none':'block';">
+          <select id="tx-type" onchange="onTxTypeChange()">
             <option value="expense" ${selType === "expense" ? "selected" : ""}>Расход</option>
             <option value="income" ${selType === "income" ? "selected" : ""}>Доход</option>
             <option value="transfer" ${isTransfer ? "selected" : ""}>Перевод между счетами</option>
@@ -2507,17 +2923,17 @@ window.openTxModal = function(editId = null) {
       <div class="field">
         <label>Счёт</label>
         <select id="tx-acc" onchange="updateTxConversion()">
-          ${orderedAccs.map(a => `<option value="${a.id}" ${a.id === selAccId ? "selected" : ""}>${esc(a.name)} (${a.currency})${a.id === defAcc.id ? " ★" : ""}</option>`).join("")}
+          ${accOptions.map(a => `<option value="${a.id}" ${a.id === selAccId ? "selected" : ""}>${esc(a.name)} (${a.currency})${a.archived ? " (архив)" : ""}${a.id === defAcc.id && !a.archived ? " ★" : ""}</option>`).join("")}
         </select>
       </div>
       <div class="field" id="tx-to-wrap" style="display:${isTransfer ? "block" : "none"};">
         <label>На счёт (для перевода)</label>
-        <select id="tx-to-acc">
-          ${orderedAccs.map(a => `<option value="${a.id}" ${a.id === tx?.toAccountId ? "selected" : ""}>${esc(a.name)} (${a.currency})</option>`).join("")}
+        <select id="tx-to-acc" onchange="updateTxConversion()">
+          ${toAccOptions.map(a => `<option value="${a.id}" ${a.id === selToAccId ? "selected" : ""}>${esc(a.name)} (${a.currency})${a.archived ? " (архив)" : ""}</option>`).join("")}
         </select>
       </div>
       <div class="form-row">
-        <div class="field"><label>Сумма</label><input id="tx-amt" type="number" step="0.01" required value="${tx?.amount ?? ""}" oninput="updateTxConversion()" placeholder="1000" /></div>
+        <div class="field"><label>Сумма</label><input id="tx-amt" type="number" step="0.01" min="0.01" required value="${tx?.amount ?? ""}" oninput="updateTxConversion()" placeholder="1000" /></div>
         <div class="field">
           <label>Валюта операции</label>
           <select id="tx-cur" onchange="updateTxConversion()">
@@ -2528,16 +2944,20 @@ window.openTxModal = function(editId = null) {
       <div id="tx-conv-box" style="display:none;background:var(--bg);border:1px solid var(--border);border-radius:10px;padding:10px;margin-bottom:11px;">
         <div style="font-size:12px;color:var(--accent);font-weight:600;margin-bottom:6px;">💱 Конвертация в валюту счёта</div>
         <div class="form-row">
-          <div><label>Курс (1 ед. операции → счёт)</label><input id="tx-rate" type="number" step="0.0001" oninput="updateTxConvFromRate()" /></div>
-          <div><label>Итого по счёту</label><input id="tx-acc-amt" type="number" step="0.01" /></div>
+          <div><label>Курс (1 ед. операции → счёт)</label><input id="tx-rate" type="number" step="0.0001" min="0.0001" oninput="updateTxConvFromRate()" /></div>
+          <div><label>Итого по счёту</label><input id="tx-acc-amt" type="number" step="0.01" min="0.01" /></div>
         </div>
+      </div>
+      <div id="tx-to-conv-box" style="display:none;background:var(--bg);border:1px solid var(--border);border-radius:10px;padding:10px;margin-bottom:11px;">
+        <div style="font-size:12px;color:var(--green);font-weight:600;margin-bottom:6px;" id="tx-to-conv-label">💱 Сумма зачисления на счёт получателя</div>
+        <input id="tx-to-amt" type="number" step="0.01" min="0.01" />
       </div>
       <div class="form-row">
         <div class="field" id="tx-cat-wrap" style="display:${isTransfer ? "none" : "block"};">
           <label>Категория</label>
           <input id="tx-cat" value="${esc(isTransfer ? "" : (tx?.category || ""))}" placeholder="Продукты, Транспорт, Зарплата..." />
           <div class="chip-row">
-            ${getFrequentCategories().map(c => `<button type="button" class="cat-chip" onclick="document.getElementById('tx-cat').value='${esc(c)}'">${esc(c)}</button>`).join("")}
+            ${getFrequentCategories().map(c => `<button type="button" class="cat-chip" data-cat="${esc(c)}" onclick="document.getElementById('tx-cat').value=this.dataset.cat">${esc(c)}</button>`).join("")}
           </div>
         </div>
         <div class="field"><label>Комментарий</label><input id="tx-note" value="${esc(tx?.note || "")}" placeholder="Необязательно" /></div>
@@ -2545,10 +2965,20 @@ window.openTxModal = function(editId = null) {
       <button class="btn btn-primary" style="width:100%;">${tx ? "Сохранить изменения" : "Добавить операцию"}</button>
     </form>
   `);
+  updateTxConversion(tx);
+};
+
+window.onTxTypeChange = function() {
+  const tr = document.getElementById("tx-type")?.value === "transfer";
+  const toWrap = document.getElementById("tx-to-wrap");
+  const catWrap = document.getElementById("tx-cat-wrap");
+  if (toWrap) toWrap.style.display = tr ? "block" : "none";
+  if (catWrap) catWrap.style.display = tr ? "none" : "block";
   updateTxConversion();
 };
 
-window.updateTxConversion = function() {
+window.updateTxConversion = function(initialTx = null) {
+  const type = document.getElementById("tx-type")?.value;
   const accId = document.getElementById("tx-acc")?.value;
   const acc = state.accounts.find(a => a.id === accId);
   const txCur = document.getElementById("tx-cur")?.value;
@@ -2557,31 +2987,60 @@ window.updateTxConversion = function() {
   if (!acc || !box) return;
   if (acc.currency !== txCur) {
     box.style.display = "block";
-    const rate = convertAmount(1, txCur, acc.currency);
-    document.getElementById("tx-rate").value = Number(rate.toFixed(4));
-    document.getElementById("tx-acc-amt").value = Number((amt * rate).toFixed(2));
+    if (initialTx && initialTx.accountId === accId && initialTx.currency === txCur && initialTx.accountAmount > 0) {
+      const savedAccAmt = roundMoney(initialTx.accountAmount);
+      const savedRate = initialTx.amount > 0 ? Number((initialTx.accountAmount / initialTx.amount).toFixed(4)) : Number(convertAmount(1, txCur, acc.currency).toFixed(4));
+      document.getElementById("tx-rate").value = savedRate;
+      document.getElementById("tx-acc-amt").value = savedAccAmt;
+    } else {
+      const rate = convertAmount(1, txCur, acc.currency);
+      document.getElementById("tx-rate").value = Number(rate.toFixed(4));
+      document.getElementById("tx-acc-amt").value = roundMoney(amt * rate);
+    }
   } else {
     box.style.display = "none";
+  }
+
+  const toBox = document.getElementById("tx-to-conv-box");
+  const toLabel = document.getElementById("tx-to-conv-label");
+  const toAmtEl = document.getElementById("tx-to-amt");
+  if (toBox && toAmtEl) {
+    const toAccId = document.getElementById("tx-to-acc")?.value;
+    const toAcc = state.accounts.find(a => a.id === toAccId);
+    if (type === "transfer" && toAcc && toAcc.currency !== txCur) {
+      toBox.style.display = "block";
+      if (toLabel) toLabel.textContent = `💱 Сумма зачисления на «${toAcc.name}» (${toAcc.currency})`;
+      if (initialTx && initialTx.toAccountId === toAcc.id && initialTx.currency === txCur && initialTx.toAccountAmount > 0) {
+        toAmtEl.value = roundMoney(initialTx.toAccountAmount);
+      } else {
+        toAmtEl.value = roundMoney(convertAmount(amt, txCur, toAcc.currency));
+      }
+    } else {
+      toBox.style.display = "none";
+    }
   }
 };
 
 window.updateTxConvFromRate = function() {
   const amt = Number(document.getElementById("tx-amt")?.value) || 0;
   const rate = Number(document.getElementById("tx-rate")?.value) || 0;
-  document.getElementById("tx-acc-amt").value = Number((amt * rate).toFixed(2));
+  document.getElementById("tx-acc-amt").value = roundMoney(amt * rate);
 };
 
 function reverseTxBalance(tx) {
   const acc = state.accounts.find(a => a.id === tx.accountId);
   if (acc) {
-    if (tx.type === "income") acc.balance -= tx.accountAmount;
-    else if (tx.type === "expense" || tx.type === "transfer") acc.balance += tx.accountAmount;
+    if (tx.type === "income") acc.balance = roundMoney(Number(acc.balance) - Number(tx.accountAmount || 0));
+    else if (tx.type === "expense" || tx.type === "transfer") acc.balance = roundMoney(Number(acc.balance) + Number(tx.accountAmount || 0));
     acc.updatedAt = Date.now();
   }
   if (tx.type === "transfer" && tx.toAccountId) {
     const toAcc = state.accounts.find(a => a.id === tx.toAccountId);
     if (toAcc && toAcc.id !== tx.accountId) {
-      toAcc.balance -= (tx.toAccountAmount || convertAmount(tx.amount, tx.currency, toAcc.currency));
+      const credit = (tx.toAccountAmount !== undefined && tx.toAccountAmount !== null && tx.toAccountAmount !== 0)
+        ? Number(tx.toAccountAmount)
+        : convertAmount(tx.amount, tx.currency, toAcc.currency);
+      toAcc.balance = roundMoney(Number(toAcc.balance) - credit);
       toAcc.updatedAt = Date.now();
     }
   }
@@ -2589,46 +3048,94 @@ function reverseTxBalance(tx) {
 
 window.saveTx = function(e, editId) {
   e.preventDefault();
+  const type = document.getElementById("tx-type").value;
+  const accId = document.getElementById("tx-acc").value;
+  const acc = state.accounts.find(a => a.id === accId);
+  const amount = roundMoney(document.getElementById("tx-amt").value);
+  const currency = document.getElementById("tx-cur").value;
+  const date = document.getElementById("tx-date").value;
+  let toAccountId = null, toAccountAmount = 0, toAcc = null;
+
+  if (!acc) return alert("Счёт не найден.");
+  if (!(amount > 0)) return alert("Введите сумму больше 0.");
+  if (type === "transfer") {
+    toAccountId = document.getElementById("tx-to-acc").value;
+    if (!toAccountId || toAccountId === accId) {
+      return alert("Для перевода выберите два разных счёта.");
+    }
+    toAcc = state.accounts.find(a => a.id === toAccountId);
+    if (!toAcc) return alert("Счёт получателя не найден.");
+  }
+
+  let oldTx = null;
   let existingCreatedAt = null;
   if (editId) {
-    const oldTx = state.transactions.find(t => t.id === editId);
+    oldTx = state.transactions.find(t => t.id === editId) || null;
     if (oldTx) {
       existingCreatedAt = oldTx.createdAt || oldTx.updatedAt || null;
       reverseTxBalance(oldTx);
     }
   }
 
-  const type = document.getElementById("tx-type").value;
-  const accId = document.getElementById("tx-acc").value;
-  const acc = state.accounts.find(a => a.id === accId);
-  const amount = Number(document.getElementById("tx-amt").value) || 0;
-  const currency = document.getElementById("tx-cur").value;
-  const accountAmount = acc.currency !== currency ? (Number(document.getElementById("tx-acc-amt").value) || convertAmount(amount, currency, acc.currency)) : amount;
-  let toAccountId = null, toAccountAmount = 0;
+  const now = Date.now();
+  const customAccAmt = acc.currency !== currency ? roundMoney(document.getElementById("tx-acc-amt").value) : amount;
+  const accountAmount = acc.currency !== currency
+    ? (customAccAmt > 0 ? customAccAmt : roundMoney(convertAmount(amount, currency, acc.currency)))
+    : amount;
 
-  if (type === "income") acc.balance += accountAmount;
-  else if (type === "expense") acc.balance -= accountAmount;
-  else if (type === "transfer") {
-    toAccountId = document.getElementById("tx-to-acc").value;
-    const toAcc = state.accounts.find(a => a.id === toAccountId);
-    acc.balance -= accountAmount;
-    if (toAcc && toAcc.id !== acc.id) {
-      toAccountAmount = convertAmount(amount, currency, toAcc.currency);
-      toAcc.balance += toAccountAmount;
-      toAcc.updatedAt = Date.now();
-    }
+  if (type === "income") acc.balance = roundMoney(Number(acc.balance) + accountAmount);
+  else if (type === "expense") acc.balance = roundMoney(Number(acc.balance) - accountAmount);
+  else if (type === "transfer" && toAcc) {
+    acc.balance = roundMoney(Number(acc.balance) - accountAmount);
+    const customToAmt = toAcc.currency !== currency ? roundMoney(document.getElementById("tx-to-amt")?.value) : amount;
+    toAccountAmount = toAcc.currency !== currency
+      ? (customToAmt > 0 ? customToAmt : roundMoney(convertAmount(amount, currency, toAcc.currency)))
+      : amount;
+    toAcc.balance = roundMoney(Number(toAcc.balance) + toAccountAmount);
+    delete toAcc._demo;
+    toAcc.updatedAt = now;
   }
-  acc.updatedAt = Date.now();
+  delete acc._demo;
+  acc.updatedAt = now;
 
   const obj = {
     id: editId || uid(),
-    date: document.getElementById("tx-date").value,
+    date,
     type, accountId: accId, toAccountId, amount, currency, accountAmount, toAccountAmount,
     category: type === "transfer" ? "Перевод" : (document.getElementById("tx-cat").value.trim() || (type === "income" ? "Доход" : "Расход")),
     note: document.getElementById("tx-note").value.trim(),
-    createdAt: existingCreatedAt || Date.now(),
-    updatedAt: Date.now()
+    recurringId: oldTx?.recurringId || null,
+    debtId: oldTx?.debtId || null,
+    createdAt: existingCreatedAt || now,
+    updatedAt: now
   };
+
+  if (oldTx && oldTx.debtId) {
+    const linkedDebt = (state.debts || []).find(d => d.id === oldTx.debtId);
+    if (linkedDebt) {
+      const oldInDebt = oldTx.currency === linkedDebt.currency ? Number(oldTx.amount) : convertAmount(oldTx.amount, oldTx.currency, linkedDebt.currency);
+      const newInDebt = obj.currency === linkedDebt.currency ? Number(obj.amount) : convertAmount(obj.amount, obj.currency, linkedDebt.currency);
+      if (Math.abs(newInDebt - oldInDebt) > 1e-9) {
+        linkedDebt.paidAmount = Math.max(0, roundMoney((Number(linkedDebt.paidAmount) || 0) + (newInDebt - oldInDebt)));
+        linkedDebt.updatedAt = now;
+      }
+    }
+  }
+  if (oldTx && oldTx.recurringId && oldTx.date.slice(0, 7) !== obj.date.slice(0, 7)) {
+    const linkedRec = (state.recurring || []).find(r => r.id === oldTx.recurringId);
+    if (linkedRec) {
+      const oldMonth = oldTx.date.slice(0, 7);
+      const newMonth = obj.date.slice(0, 7);
+      const hasOtherInOld = state.transactions.some(t => t.id !== oldTx.id && t.date.startsWith(oldMonth) && t.recurringId === linkedRec.id);
+      if (linkedRec.lastPaidMonth === oldMonth && !hasOtherInOld) {
+        linkedRec.lastPaidMonth = "";
+      }
+      if (!linkedRec.lastPaidMonth || newMonth > linkedRec.lastPaidMonth) {
+        linkedRec.lastPaidMonth = newMonth;
+      }
+      linkedRec.updatedAt = now;
+    }
+  }
 
   if (editId) state.transactions = state.transactions.map(t => t.id === editId ? obj : t);
   else state.transactions.push(obj);
@@ -2639,7 +3146,40 @@ window.saveTx = function(e, editId) {
 window.deleteTx = function(id) {
   const tx = state.transactions.find(t => t.id === id);
   if (!tx) return;
+  const now = Date.now();
   reverseTxBalance(tx);
+
+  // Rollback linked recurring payment status if no other tx for it remains in that month
+  const txMonth = (tx.date || "").slice(0, 7);
+  const linkedRec = (state.recurring || []).find(r =>
+    r.id === tx.recurringId ||
+    (!tx.recurringId && r.lastPaidMonth === txMonth && tx.type === r.type && (tx.note || "").toLowerCase() === (r.name || "").toLowerCase())
+  );
+  if (linkedRec && linkedRec.lastPaidMonth === txMonth) {
+    const hasOther = state.transactions.some(other =>
+      other.id !== tx.id &&
+      (other.date || "").startsWith(txMonth) &&
+      (other.recurringId === linkedRec.id || (!other.recurringId && other.type === linkedRec.type && (other.note || "").toLowerCase() === (linkedRec.name || "").toLowerCase()))
+    );
+    if (!hasOther) {
+      linkedRec.lastPaidMonth = "";
+      linkedRec.updatedAt = now;
+    }
+  }
+
+  // Rollback linked debt paidAmount
+  const linkedDebt = (state.debts || []).find(d =>
+    d.id === tx.debtId ||
+    (!tx.debtId && tx.category === "Погашение долга" && (tx.note || "").toLowerCase() === (d.creditor || "").toLowerCase())
+  );
+  if (linkedDebt) {
+    const delta = tx.currency === linkedDebt.currency
+      ? Number(tx.amount || 0)
+      : convertAmount(tx.amount, tx.currency, linkedDebt.currency);
+    linkedDebt.paidAmount = Math.max(0, roundMoney((Number(linkedDebt.paidAmount) || 0) - delta));
+    linkedDebt.updatedAt = now;
+  }
+
   markDeleted(id);
   state.transactions = state.transactions.filter(t => t.id !== id);
   saveState();
@@ -2712,7 +3252,7 @@ window.openBudgetModal = function(editId = null) {
     <form onsubmit="saveBudget(event, '${editId || ""}')">
       <div class="field"><label>Категория расходов</label><input id="b-cat" required value="${esc(b?.category || "")}" placeholder="Например: Продукты, Транспорт, Кафе..." /></div>
       <div class="form-row">
-        <div class="field"><label>Месячный лимит</label><input id="b-limit" type="number" step="0.01" required value="${b?.limit ?? ""}" placeholder="15000" /></div>
+        <div class="field"><label>Месячный лимит</label><input id="b-limit" type="number" step="0.01" min="0.01" required value="${b?.limit ?? ""}" placeholder="15000" /></div>
         <div class="field">
           <label>Валюта</label>
           <select id="b-cur">${Object.keys(CURRENCIES).map(c => `<option value="${c}" ${(b?.currency || state.settings.baseCurrency) === c ? "selected" : ""}>${c} (${CURRENCIES[c].symbol})</option>`).join("")}</select>
@@ -2725,10 +3265,12 @@ window.openBudgetModal = function(editId = null) {
 window.saveBudget = function(e, editId) {
   e.preventDefault();
   if (!Array.isArray(state.budgets)) state.budgets = [];
+  const limit = roundMoney(document.getElementById("b-limit").value);
+  if (!(limit > 0)) return alert("Введите лимит больше 0.");
   const obj = {
     id: editId || uid(),
     category: document.getElementById("b-cat").value.trim(),
-    limit: Number(document.getElementById("b-limit").value) || 0,
+    limit,
     currency: document.getElementById("b-cur").value,
     updatedAt: Date.now()
   };
@@ -2749,16 +3291,22 @@ window.exportTransactionsCSV = function(useFilters = false) {
   const list = useFilters ? filterTransactionsList(baseList) : baseList;
 
   const typeMap = { expense: "Расход", income: "Доход", transfer: "Перевод" };
-  const escCsv = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+  const escCsv = (v) => {
+    let s = String(v ?? "");
+    if (/^[=+\-@\t\r]/.test(s)) s = "'" + s;
+    return `"${s.replace(/"/g, '""')}"`;
+  };
   const rows = [
-    ["Дата", "Тип", "Счёт", "Категория", "Сумма", "Валюта", "Сумма по счёту", "Комментарий"].join(";")
+    ["Дата", "Тип", "Счёт", "Счёт получателя", "Категория", "Сумма", "Валюта", "Сумма по счёту", "Комментарий"].join(";")
   ];
   list.forEach(tx => {
     const acc = state.accounts.find(a => a.id === tx.accountId);
+    const toAcc = tx.type === "transfer" && tx.toAccountId ? state.accounts.find(a => a.id === tx.toAccountId) : null;
     rows.push([
       escCsv(tx.date),
       escCsv(typeMap[tx.type] || tx.type),
       escCsv(acc ? acc.name + (acc.archived ? " (архив)" : "") : "Удалён"),
+      escCsv(tx.type === "transfer" ? (toAcc ? toAcc.name + (toAcc.archived ? " (архив)" : "") : "Удалён") : ""),
       escCsv(tx.category || ""),
       String(tx.amount).replace(".", ","),
       escCsv(tx.currency),
@@ -2768,10 +3316,12 @@ window.exportTransactionsCSV = function(useFilters = false) {
   });
 
   const blob = new Blob(["\uFEFF" + rows.join("\r\n")], { type: "text/csv;charset=utf-8;" });
+  const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
-  a.href = URL.createObjectURL(blob);
+  a.href = url;
   a.download = `lifeos-operations-${todayISO()}.csv`;
   a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
 };
 window.saveRates = function(e) {
   e.preventDefault();
@@ -2795,8 +3345,8 @@ window.openGoalModal = function() {
     <form onsubmit="saveGoal(event)">
       <div class="field"><label>Название цели</label><input id="g-name" required placeholder="Подушка безопасности, ПК..." /></div>
       <div class="form-row">
-        <div class="field"><label>Целевая сумма</label><input id="g-target" type="number" required /></div>
-        <div class="field"><label>Уже накоплено</label><input id="g-saved" type="number" value="0" /></div>
+        <div class="field"><label>Целевая сумма</label><input id="g-target" type="number" step="0.01" min="0.01" required /></div>
+        <div class="field"><label>Уже накоплено</label><input id="g-saved" type="number" step="0.01" min="0" value="0" /></div>
       </div>
       <div class="form-row">
         <div class="field"><label>Валюта</label><select id="g-cur">${Object.keys(CURRENCIES).map(c => `<option value="${c}" ${c===state.settings.baseCurrency?"selected":""}>${c}</option>`).join("")}</select></div>
@@ -2808,11 +3358,13 @@ window.openGoalModal = function() {
 };
 window.saveGoal = function(e) {
   e.preventDefault();
+  const target = roundMoney(document.getElementById("g-target").value);
+  if (!(target > 0)) return alert("Введите целевую сумму больше 0.");
   state.goals.push({
     id: uid(),
     name: document.getElementById("g-name").value.trim(),
-    target: Number(document.getElementById("g-target").value) || 1,
-    saved: Number(document.getElementById("g-saved").value) || 0,
+    target,
+    saved: Math.max(0, roundMoney(document.getElementById("g-saved").value)),
     currency: document.getElementById("g-cur").value,
     deadline: document.getElementById("g-dead").value,
     updatedAt: Date.now()
@@ -2822,17 +3374,23 @@ window.saveGoal = function(e) {
 };
 window.topUpGoal = function(id) {
   const g = state.goals.find(x => x.id === id);
+  if (!g) return;
   const val = prompt(`На сколько пополнить «${g.name}» (${g.currency})?`, "5000");
-  if (val && !isNaN(Number(val))) {
-    g.saved += Number(val);
+  if (val === null) return;
+  const num = roundMoney(val.trim().replace(",", "."));
+  if (!isNaN(num) && num > 0) {
+    g.saved = roundMoney(Number(g.saved || 0) + num);
+    delete g._demo;
     g.updatedAt = Date.now();
     saveState();
+  } else {
+    alert("Введите корректную сумму больше 0.");
   }
 };
 window.deleteGoal = (id) => { markDeleted(id); state.goals = state.goals.filter(g => g.id !== id); saveState(); };
 
 window.openRecurringModal = function() {
-  if (!state.accounts.length) return alert("Сначала создайте счёт.");
+  if (!getOrderedAccounts().length) return alert("Нет активных счетов. Создайте счёт или верните существующий из архива.");
   openModal(`
     <div class="modal-header">
       <h3 class="modal-title">Регулярный платёж</h3>
@@ -2845,7 +3403,7 @@ window.openRecurringModal = function() {
         <div class="field"><label>День месяца (1–31)</label><input id="r-day" type="number" min="1" max="31" value="1" required /></div>
       </div>
       <div class="form-row">
-        <div class="field"><label>Сумма</label><input id="r-amt" type="number" step="0.01" required /></div>
+        <div class="field"><label>Сумма</label><input id="r-amt" type="number" step="0.01" min="0.01" required /></div>
         <div class="field"><label>Валюта</label><select id="r-cur">${Object.keys(CURRENCIES).map(c => `<option value="${c}" ${c===state.settings.baseCurrency?"selected":""}>${c}</option>`).join("")}</select></div>
       </div>
       <div class="form-row">
@@ -2858,12 +3416,14 @@ window.openRecurringModal = function() {
 };
 window.saveRecurring = function(e) {
   e.preventDefault();
+  const amt = roundMoney(document.getElementById("r-amt").value);
+  if (!(amt > 0)) return alert("Введите сумму больше 0.");
   state.recurring.push({
     id: uid(),
     name: document.getElementById("r-name").value.trim(),
     type: document.getElementById("r-type").value,
     dayOfMonth: Number(document.getElementById("r-day").value) || 1,
-    amount: Number(document.getElementById("r-amt").value) || 0,
+    amount: amt,
     currency: document.getElementById("r-cur").value,
     accountId: document.getElementById("r-acc").value,
     category: document.getElementById("r-cat").value.trim() || "Регулярный",
@@ -2878,15 +3438,18 @@ window.runRecurring = function(id) {
   const acc = state.accounts.find(a => a.id === r.accountId);
   if (!acc) return alert("Счёт не найден");
   const now = Date.now();
-  const accAmt = convertAmount(r.amount, r.currency, acc.currency);
-  if (r.type === "income") acc.balance += accAmt;
-  else acc.balance -= accAmt;
+  const amt = roundMoney(r.amount);
+  const accAmt = roundMoney(convertAmount(amt, r.currency, acc.currency));
+  if (r.type === "income") acc.balance = roundMoney(Number(acc.balance) + accAmt);
+  else acc.balance = roundMoney(Number(acc.balance) - accAmt);
+  delete acc._demo;
   acc.updatedAt = now;
   r.lastPaidMonth = todayISO().slice(0, 7);
+  delete r._demo;
   r.updatedAt = now;
   state.transactions.push({
     id: uid(), date: todayISO(), type: r.type, accountId: acc.id,
-    amount: r.amount, currency: r.currency, accountAmount: accAmt,
+    amount: amt, currency: r.currency, accountAmount: accAmt,
     category: r.category, note: r.name, recurringId: r.id,
     createdAt: now, updatedAt: now
   });
@@ -2919,11 +3482,11 @@ window.openDebtModal = function(editId = null) {
         </div>
       </div>
       <div class="form-row">
-        <div class="field"><label>Общая сумма долга</label><input id="d-total" type="number" step="0.01" required value="${d?.totalAmount ?? ""}" placeholder="50000" /></div>
-        <div class="field"><label>Уже выплачено</label><input id="d-paid" type="number" step="0.01" value="${d?.paidAmount ?? 0}" /></div>
+        <div class="field"><label>Общая сумма долга</label><input id="d-total" type="number" step="0.01" min="0.01" required value="${d?.totalAmount ?? ""}" placeholder="50000" /></div>
+        <div class="field"><label>Уже выплачено</label><input id="d-paid" type="number" step="0.01" min="0" value="${d?.paidAmount ?? 0}" /></div>
       </div>
       <div id="d-inst-fields" class="form-row" style="display:${isInst ? "grid" : "none"};">
-        <div class="field"><label>Ежемесячный платёж</label><input id="d-monthly" type="number" step="0.01" value="${d?.monthlyPayment ?? ""}" placeholder="5000" /></div>
+        <div class="field"><label>Ежемесячный платёж</label><input id="d-monthly" type="number" step="0.01" min="0" value="${d?.monthlyPayment ?? ""}" placeholder="5000" /></div>
         <div class="field"><label>День платежа (1–31)</label><input id="d-day" type="number" min="1" max="31" value="${d?.paymentDay ?? ""}" placeholder="15" /></div>
       </div>
       <div class="form-row">
@@ -2937,14 +3500,17 @@ window.openDebtModal = function(editId = null) {
 window.saveDebt = function(e, editId) {
   e.preventDefault();
   if (!Array.isArray(state.debts)) state.debts = [];
+  const totalAmount = roundMoney(document.getElementById("d-total").value);
+  if (!(totalAmount > 0)) return alert("Введите сумму долга больше 0.");
+  const paidAmount = Math.max(0, roundMoney(document.getElementById("d-paid").value));
   const obj = {
     id: editId || uid(),
     creditor: document.getElementById("d-creditor").value.trim(),
     type: document.getElementById("d-type").value,
     currency: document.getElementById("d-cur").value,
-    totalAmount: Number(document.getElementById("d-total").value) || 0,
-    paidAmount: Number(document.getElementById("d-paid").value) || 0,
-    monthlyPayment: Number(document.getElementById("d-monthly").value) || 0,
+    totalAmount,
+    paidAmount,
+    monthlyPayment: Math.max(0, roundMoney(document.getElementById("d-monthly").value)),
     paymentDay: Number(document.getElementById("d-day").value) || null,
     dueDate: document.getElementById("d-due").value || "",
     note: document.getElementById("d-note").value.trim(),
@@ -2958,7 +3524,7 @@ window.saveDebt = function(e, editId) {
 window.openPayDebtModal = function(id) {
   const d = (state.debts || []).find(x => x.id === id);
   if (!d) return;
-  const rem = Math.max(0, (Number(d.totalAmount) || 0) - (Number(d.paidAmount) || 0));
+  const rem = Math.max(0, roundMoney((Number(d.totalAmount) || 0) - (Number(d.paidAmount) || 0)));
   const defPay = d.type === "installment" && d.monthlyPayment > 0 ? Math.min(rem, d.monthlyPayment) : rem;
   openModal(`
     <div class="modal-header">
@@ -2968,13 +3534,13 @@ window.openPayDebtModal = function(id) {
     <form onsubmit="confirmPayDebt(event, '${d.id}')">
       <div class="field">
         <label>Сумма платежа (${d.currency}) — осталось ${fmtMoney(rem, d.currency)}</label>
-        <input id="dp-amt" type="number" step="0.01" required value="${defPay}" />
+        <input id="dp-amt" type="number" step="0.01" min="0.01" required value="${defPay}" />
       </div>
       <div class="field">
         <label>Списать со счёта (необязательно)</label>
         <select id="dp-acc">
           <option value="">Не списывать со счёта (только уменьшить долг)</option>
-          ${state.accounts.map(a => `<option value="${a.id}">${esc(a.name)} (${fmtMoney(a.balance, a.currency)})</option>`).join("")}
+          ${getOrderedAccounts().map(a => `<option value="${a.id}">${esc(a.name)} (${fmtMoney(a.balance, a.currency)})</option>`).join("")}
         </select>
       </div>
       <button class="btn btn-primary" style="width:100%;">Засчитать платёж</button>
@@ -2985,22 +3551,26 @@ window.confirmPayDebt = function(e, id) {
   e.preventDefault();
   const d = (state.debts || []).find(x => x.id === id);
   if (!d) return;
-  const payAmt = Number(document.getElementById("dp-amt").value) || 0;
-  if (payAmt <= 0) return;
-  d.paidAmount = (Number(d.paidAmount) || 0) + payAmt;
-  d.updatedAt = Date.now();
+  const payAmt = roundMoney(document.getElementById("dp-amt").value);
+  if (!(payAmt > 0)) return alert("Введите сумму больше 0.");
+  const now = Date.now();
+  d.paidAmount = roundMoney((Number(d.paidAmount) || 0) + payAmt);
+  delete d._demo;
+  d.updatedAt = now;
 
   const accId = document.getElementById("dp-acc").value;
   if (accId) {
     const acc = state.accounts.find(a => a.id === accId);
     if (acc) {
-      const accAmt = convertAmount(payAmt, d.currency, acc.currency);
-      acc.balance -= accAmt;
-      acc.updatedAt = Date.now();
+      const accAmt = roundMoney(convertAmount(payAmt, d.currency, acc.currency));
+      acc.balance = roundMoney(Number(acc.balance) - accAmt);
+      delete acc._demo;
+      acc.updatedAt = now;
       state.transactions.push({
         id: uid(), date: todayISO(), type: "expense", accountId: acc.id,
         amount: payAmt, currency: d.currency, accountAmount: accAmt,
-        category: "Погашение долга", note: d.creditor, createdAt: Date.now(), updatedAt: Date.now()
+        category: "Погашение долга", note: d.creditor, debtId: d.id,
+        createdAt: now, updatedAt: now
       });
     }
   }
@@ -3015,31 +3585,88 @@ window.deleteDebt = (id) => {
 };
 
 // --- Habits & Daily Check-in actions ---
+let dayNoteAutoTimer = null;
+
+function flushUnsavedDayNote() {
+  if (dayNoteAutoTimer) {
+    clearTimeout(dayNoteAutoTimer);
+    dayNoteAutoTimer = null;
+  }
+  const input = document.getElementById("day-note-input");
+  if (!input) return;
+  const iso = input.dataset.iso || habitDate;
+  const nextNote = input.value.trim().slice(0, 100);
+  const cur = (state.dailyCheckins && state.dailyCheckins[iso]) || { rating: 0, note: "" };
+  if (nextNote === (cur.note || "")) return;
+  if (!state.dailyCheckins) state.dailyCheckins = {};
+  state.dailyCheckins[iso] = { ...cur, note: nextNote, updatedAt: Date.now() };
+  if (state.isDemo && !isApplyingRemote && hasRealUserData(state)) state.isDemo = false;
+  state.updatedAt = Date.now();
+  try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch (e) {}
+  if (!isApplyingRemote && (!state.isDemo || hasRealUserData(state))) {
+    if (fbDocRef && navigator.onLine) scheduleCloudPush();
+    else if (isFirebaseConfigured() && (localStorage.getItem(SYNC_CODE_KEY) || "").trim()) {
+      pendingCloudSync = true;
+      updateSyncUI();
+    }
+  }
+}
+
+window.onDayNoteInput = function(iso, val) {
+  const counter = document.getElementById("day-note-counter");
+  if (counter) counter.textContent = val.length + " / 100";
+  if (dayNoteAutoTimer) clearTimeout(dayNoteAutoTimer);
+  dayNoteAutoTimer = setTimeout(() => {
+    dayNoteAutoTimer = null;
+    if (!state.dailyCheckins) state.dailyCheckins = {};
+    const cur = state.dailyCheckins[iso] || { rating: 0, note: "" };
+    const nextNote = val.trim().slice(0, 100);
+    if (nextNote === (cur.note || "")) return;
+    state.dailyCheckins[iso] = { ...cur, note: nextNote, updatedAt: Date.now() };
+    if (state.isDemo && !isApplyingRemote && hasRealUserData(state)) state.isDemo = false;
+    state.updatedAt = Date.now();
+    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch (e) {}
+    if (!isApplyingRemote && (!state.isDemo || hasRealUserData(state))) {
+      if (fbDocRef && navigator.onLine) scheduleCloudPush();
+      else if (isFirebaseConfigured() && (localStorage.getItem(SYNC_CODE_KEY) || "").trim()) {
+        pendingCloudSync = true;
+        updateSyncUI();
+      }
+    }
+  }, 500);
+};
+
 window.setHabitDate = (iso) => {
   if (!iso) return;
+  flushUnsavedDayNote();
   const t = todayISO();
   habitDate = iso > t ? t : iso;
   render();
 };
 window.shiftHabitDate = (delta) => {
+  flushUnsavedDayNote();
   const next = offsetISO(delta, habitDate);
   if (next <= todayISO()) { habitDate = next; render(); }
 };
 window.toggleHabit = function(id, iso) {
+  flushUnsavedDayNote();
   const h = state.habits.find(x => x.id === id);
   if (!h.logs) h.logs = {};
   if (!h.logUpdatedAt) h.logUpdatedAt = {};
   h.logs[iso] = h.logs[iso] ? 0 : 1;
   h.logUpdatedAt[iso] = Date.now();
+  delete h._demo;
   h.updatedAt = Date.now();
   saveState();
 };
 window.stepHabit = function(id, iso, dir) {
+  flushUnsavedDayNote();
   const h = state.habits.find(x => x.id === id);
   if (!h.logs) h.logs = {};
   if (!h.logUpdatedAt) h.logUpdatedAt = {};
   h.logs[iso] = Math.max(0, (Number(h.logs[iso]) || 0) + dir * (Number(h.step) || 1));
   h.logUpdatedAt[iso] = Date.now();
+  delete h._demo;
   h.updatedAt = Date.now();
   saveState();
 };
@@ -3050,15 +3677,19 @@ window.deleteHabit = (id) => {
     saveState();
   }
 };
-window.setHabitChartDays = (d) => { habitChartDays = d; render(); };
+window.setHabitChartDays = (d) => { flushUnsavedDayNote(); habitChartDays = d; render(); };
 
 window.setDayRating = function(iso, val) {
+  if (dayNoteAutoTimer) { clearTimeout(dayNoteAutoTimer); dayNoteAutoTimer = null; }
   if (!state.dailyCheckins) state.dailyCheckins = {};
   const cur = state.dailyCheckins[iso] || { rating: 0, note: "" };
-  state.dailyCheckins[iso] = { ...cur, rating: cur.rating === val ? 0 : val, updatedAt: Date.now() };
+  const noteEl = document.getElementById("day-note-input");
+  const curNote = noteEl ? noteEl.value.trim().slice(0, 100) : (cur.note || "");
+  state.dailyCheckins[iso] = { ...cur, note: curNote, rating: cur.rating === val ? 0 : val, updatedAt: Date.now() };
   saveState();
 };
 window.saveDayNote = function(iso) {
+  if (dayNoteAutoTimer) { clearTimeout(dayNoteAutoTimer); dayNoteAutoTimer = null; }
   const input = document.getElementById("day-note-input");
   if (!input) return;
   if (!state.dailyCheckins) state.dailyCheckins = {};
@@ -3150,11 +3781,20 @@ window.saveHabit = function(e, editId = "") {
 // --- Workouts, Templates & Body ---
 window.setSelectedExercise = (n) => { selectedExercise = n; render(); };
 
+let sharedAudioCtx = null;
+let restTimerEndAt = 0;
+
 function playTimerBeep() {
   try {
     const Ctx = window.AudioContext || window.webkitAudioContext;
     if (!Ctx) return;
-    const ctx = new Ctx();
+    if (!sharedAudioCtx || sharedAudioCtx.state === "closed") {
+      sharedAudioCtx = new Ctx();
+    }
+    if (sharedAudioCtx.state === "suspended") {
+      sharedAudioCtx.resume().catch(() => {});
+    }
+    const ctx = sharedAudioCtx;
     [0, 0.22].forEach(delay => {
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();
@@ -3182,36 +3822,48 @@ function updateRestTimerUI() {
   if (bar) bar.classList.toggle("done", restTimerSec === 0);
 }
 
+function syncRestTimerTick() {
+  if (!restTimerRunning) return;
+  restTimerSec = Math.max(0, Math.ceil((restTimerEndAt - Date.now()) / 1000));
+  if (restTimerSec === 0) {
+    stopRestTimerInternal();
+    restTimerEndAt = 0;
+    playTimerBeep();
+    if (navigator.vibrate) {
+      try { navigator.vibrate([180, 90, 180]); } catch (e) {}
+    }
+  }
+  updateRestTimerUI();
+}
+
 window.setRestPreset = function(sec) {
   stopRestTimerInternal();
   restTimerPreset = sec;
   restTimerSec = sec;
+  restTimerEndAt = 0;
   updateRestTimerUI();
   window.toggleRestTimer();
 };
 
 window.toggleRestTimer = function() {
   if (restTimerRunning) {
+    syncRestTimerTick();
     stopRestTimerInternal();
+    restTimerEndAt = 0;
     updateRestTimerUI();
     return;
   }
   if (restTimerSec <= 0) restTimerSec = restTimerPreset;
+  restTimerEndAt = Date.now() + restTimerSec * 1000;
   restTimerRunning = true;
   updateRestTimerUI();
-  restTimerInterval = setInterval(() => {
-    restTimerSec = Math.max(0, restTimerSec - 1);
-    if (restTimerSec === 0) {
-      stopRestTimerInternal();
-      playTimerBeep();
-    }
-    updateRestTimerUI();
-  }, 1000);
+  restTimerInterval = setInterval(syncRestTimerTick, 250);
 };
 
 window.resetRestTimer = function() {
   stopRestTimerInternal();
   restTimerSec = restTimerPreset;
+  restTimerEndAt = 0;
   updateRestTimerUI();
 };
 
@@ -3240,11 +3892,13 @@ window.updateExPrevHint = function(inputEl) {
   }
 };
 
-window.openWorkoutModal = function(templateId = null) {
+window.openWorkoutModal = function(templateId = null, preserveDate = null) {
   stopRestTimerInternal();
   restTimerPreset = 90;
   restTimerSec = 90;
+  restTimerEndAt = 0;
   const tpl = templateId ? (state.workoutTemplates || []).find(t => t.id === templateId) : null;
+  const dateVal = preserveDate || todayISO();
   openModal(`
     <div class="modal-header">
       <h3 class="modal-title">${tpl ? `Тренировка по шаблону` : "Записать тренировку"}</h3>
@@ -3264,18 +3918,18 @@ window.openWorkoutModal = function(templateId = null) {
       </div>
     </div>
     <form onsubmit="saveWorkout(event)">
-      ${(state.workoutTemplates || []).length && !tpl ? `
+      ${(state.workoutTemplates || []).length ? `
         <div class="field">
-          <label>Загрузить из шаблона (необязательно)</label>
-          <select onchange="if(this.value) openWorkoutModal(this.value)">
-            <option value="">— Выбрать шаблон —</option>
-            ${state.workoutTemplates.map(t => `<option value="${t.id}">${esc(t.title)}</option>`).join("")}
+          <label>Шаблон тренировки (необязательно)</label>
+          <select onchange="openWorkoutModal(this.value || null, document.getElementById('w-date')?.value)">
+            <option value="" ${!tpl ? "selected" : ""}>— Без шаблона —</option>
+            ${state.workoutTemplates.map(t => `<option value="${t.id}" ${tpl && tpl.id === t.id ? "selected" : ""}>${esc(t.title)}</option>`).join("")}
           </select>
         </div>
       ` : ""}
       <div class="form-row">
         <div class="field"><label>Название</label><input id="w-title" required value="${esc(tpl?.title || "Тренировка")}" /></div>
-        <div class="field"><label>Дата</label><input id="w-date" type="date" value="${todayISO()}" required /></div>
+        <div class="field"><label>Дата</label><input id="w-date" type="date" value="${dateVal}" required /></div>
       </div>
       <div id="w-ex-list" class="stack" style="gap:8px;margin-bottom:10px;"></div>
       <button type="button" class="btn btn-sm" style="margin-bottom:12px;" onclick="addExRow()">+ Добавить упражнение</button>
@@ -3301,8 +3955,10 @@ window.toggleExUnitUI = function(selEl) {
   const row = selEl.closest(".ex-row");
   const isSec = selEl.value === "sec";
   const repsInput = row.querySelector(".ex-reps");
+  const repsLabel = row.querySelector(".ex-reps-label");
   const timerBtn = row.querySelector(".ex-sec-btn");
   if (repsInput) repsInput.placeholder = isSec ? "Секунды" : "Повторы";
+  if (repsLabel) repsLabel.textContent = isSec ? "Секунды" : "Повторы";
   if (timerBtn) timerBtn.style.display = isSec ? "inline-flex" : "none";
 };
 
@@ -3315,19 +3971,31 @@ window.addExRow = function(ex = null, containerId = "w-ex-list") {
   div.className = "ex-row";
   div.style.cssText = "background:var(--bg);border:1px solid var(--border);border-radius:10px;padding:10px;";
   div.innerHTML = `
-    <div style="display:flex;gap:6px;margin-bottom:6px;">
+    <div style="display:flex;gap:6px;margin-bottom:8px;">
       <input class="ex-name" required value="${esc(ex?.name || "")}" placeholder="Упражнение (Отжимания, Планка...)" ${isLogModal ? 'oninput="updateExPrevHint(this)"' : ""} />
       ${isLogModal ? `<button type="button" class="btn btn-xs btn-primary ex-sec-btn" style="display:${isSec ? "inline-flex" : "none"};" onclick="startExerciseTimer(this)" title="Запустить таймер на указанные секунды">⏱ Старт</button>` : ""}
-      <button type="button" class="btn btn-xs btn-danger" onclick="this.closest('.ex-row').remove()">✕</button>
+      <button type="button" class="btn btn-xs btn-danger" onclick="this.closest('.ex-row').remove()" aria-label="Удалить упражнение">✕</button>
     </div>
-    <div class="form-row-4">
-      <input class="ex-sets" type="number" min="1" value="${ex?.sets ?? 3}" placeholder="Подходы" title="Подходы" />
-      <input class="ex-reps" type="number" min="1" value="${ex?.reps ?? (isSec ? 60 : 15)}" placeholder="${isSec ? "Секунды" : "Повторы"}" title="Повторы или секунды" />
-      <select class="ex-unit" onchange="toggleExUnitUI(this)">
-        <option value="reps" ${!isSec ? "selected" : ""}>повт.</option>
-        <option value="sec" ${isSec ? "selected" : ""}>сек.</option>
-      </select>
-      <input class="ex-load" value="${esc(ex?.load || "")}" placeholder="Вес / резинка" />
+    <div class="ex-fields-grid">
+      <div>
+        <label>Подходы</label>
+        <input class="ex-sets" type="number" min="1" value="${ex?.sets ?? 3}" placeholder="3" title="Подходы" />
+      </div>
+      <div>
+        <label class="ex-reps-label">${isSec ? "Секунды" : "Повторы"}</label>
+        <input class="ex-reps" type="number" min="1" value="${ex?.reps ?? (isSec ? 60 : 15)}" placeholder="${isSec ? "Секунды" : "Повторы"}" title="Повторы или секунды" />
+      </div>
+      <div>
+        <label>Ед. изм.</label>
+        <select class="ex-unit" onchange="toggleExUnitUI(this)">
+          <option value="reps" ${!isSec ? "selected" : ""}>повт.</option>
+          <option value="sec" ${isSec ? "selected" : ""}>сек.</option>
+        </select>
+      </div>
+      <div>
+        <label>Нагрузка</label>
+        <input class="ex-load" value="${esc(ex?.load || "")}" placeholder="Вес / резинка" />
+      </div>
     </div>
     ${isLogModal ? `<div class="ex-prev-hint" style="display:none;"></div>` : ""}
   `;
@@ -3436,15 +4104,21 @@ window.saveBodyMetric = function(e) {
 window.deleteBodyMetric = (id) => { markDeleted(id); state.bodyMetrics = state.bodyMetrics.filter(m => m.id !== id); saveState(); };
 
 // --- Sleep modals & tooltips ---
-window.setSleepMonth = (m) => { sleepMonth = m; render(); };
+window.setSleepMonth = (m) => { sleepMonth = /^\d{4}-\d{2}$/.test(m || "") ? m : todayISO().slice(0, 7); render(); };
 window.showSleepTip = function(ev, text) {
   const tip = document.getElementById("sleep-tooltip");
   tip.textContent = text;
   tip.style.display = "block";
-  tip.style.left = Math.min(window.innerWidth - 290, ev.clientX + 12) + "px";
-  tip.style.top = Math.max(10, ev.clientY - 44) + "px";
+  const tipW = tip.offsetWidth || 260;
+  const left = Math.max(8, Math.min(window.innerWidth - tipW - 8, (ev.clientX || 0) + 12));
+  const top = Math.max(8, (ev.clientY || 0) - 48);
+  tip.style.left = left + "px";
+  tip.style.top = top + "px";
 };
-window.hideSleepTip = () => { document.getElementById("sleep-tooltip").style.display = "none"; };
+window.hideSleepTip = () => {
+  const tip = document.getElementById("sleep-tooltip");
+  if (tip) tip.style.display = "none";
+};
 
 let tempSleepQuality = 4;
 window.selectSleepQuality = function(q) {
@@ -3496,13 +4170,13 @@ window.openSleepModal = function() {
     </div>
     <form onsubmit="saveSleep(event)">
       <div class="field"><label>Дата пробуждения</label><input id="s-date" type="date" value="${todayISO()}" required /></div>
-      <div class="form-row">
+      <div class="form-row wheel-row">
         <div class="field">
-          <label>Во сколько лёг (отбой)</label>
+          <label>Отбой (лёг)</label>
           ${buildWheelHTML("s-bed", 23, 30)}
         </div>
         <div class="field">
-          <label>Во сколько встал (подъём)</label>
+          <label>Подъём (встал)</label>
           ${buildWheelHTML("s-wake", 7, 30)}
         </div>
       </div>
@@ -3553,6 +4227,7 @@ window.deleteSleep = (id) => { markDeleted(id); state.sleepLogs = state.sleepLog
 window.openSyncModal = function() {
   const configured = isFirebaseConfigured();
   const code = localStorage.getItem(SYNC_CODE_KEY) || "";
+  const weakCurrent = code && isWeakSyncCode(code);
   openModal(`
     <div class="modal-header">
       <h3 class="modal-title">☁️ Облачная синхронизация (Smart Merge)</h3>
@@ -3562,14 +4237,19 @@ window.openSyncModal = function() {
       <p style="margin-top:0;color:var(--text-muted);font-size:13px;">
         Введи <b>одинаковый код профиля</b> на ПК и на телефоне. Включено <b>умное слияние</b>: правки, сделанные в оффлайне на разных устройствах, объединяются по записям и датам без потери данных.
       </p>
+      ${weakCurrent ? `<div class="alert-banner" style="font-size:12.5px;"><div>⚠️ Текущий код слишком простой. Рекомендуем перейти на более длинный случайный код для защиты финансовых данных.</div></div>` : ""}
       ${syncErrorMsg ? `<div class="alert-banner urgent" style="font-size:12.5px;">Ошибка: ${esc(syncErrorMsg)}</div>` : ""}
       <form onsubmit="applySyncCode(event)">
         <div class="field">
-          <label>Секретный код профиля</label>
-          <input id="sync-code-input" value="${esc(code)}" placeholder="Например: lifeos-2026" required />
+          <label>Секретный код профиля (минимум 8 символов)</label>
+          <div style="display:flex;gap:8px;">
+            <input id="sync-code-input" value="${esc(code)}" placeholder="Например: k9x4m-8p2q7-v5n1r" required minlength="8" style="flex:1;" />
+            <button type="button" class="btn btn-sm" onclick="document.getElementById('sync-code-input').value = generateStrongSyncCode()">🎲 Сгенерировать</button>
+          </div>
         </div>
-        <div style="display:flex;gap:8px;">
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
           <button class="btn btn-primary" style="flex:1;">Подключить облако</button>
+          ${syncStatus === "error" && code ? `<button type="button" class="btn" onclick="initFirebaseSync();closeModal();">🔄 Повторить</button>` : ""}
           ${code ? `<button type="button" class="btn btn-danger" onclick="disconnectSync()">Отключить</button>` : ""}
         </div>
       </form>
@@ -3583,18 +4263,29 @@ window.openSyncModal = function() {
     `}
   `);
 };
+window.generateStrongSyncCode = generateStrongSyncCode;
+window.initFirebaseSync = initFirebaseSync;
 window.applySyncCode = function(e) {
   e.preventDefault();
   const code = document.getElementById("sync-code-input").value.trim();
   if (!code) return;
+  if (isWeakSyncCode(code)) {
+    return alert("Этот код слишком простой и небезопасен для финансовых данных. Используйте минимум 8 символов или нажмите «🎲 Сгенерировать».");
+  }
   localStorage.setItem(SYNC_CODE_KEY, code);
   closeModal();
   initFirebaseSync();
 };
 window.disconnectSync = function() {
   localStorage.removeItem(SYNC_CODE_KEY);
+  if (cloudPushTimer) { clearTimeout(cloudPushTimer); cloudPushTimer = null; }
   if (fbUnsub) { fbUnsub(); fbUnsub = null; }
   fbDocRef = null;
+  pendingCloudSync = false;
+  pendingRemotePayload = null;
+  needsAnotherPush = false;
+  syncErrorMsg = "";
+  lastCloudPayload = "";
   syncStatus = "local";
   updateSyncUI();
   closeModal();
@@ -3620,39 +4311,97 @@ window.openBackupModal = function() {
 };
 window.exportJSON = function() {
   const blob = new Blob([JSON.stringify(state, null, 2)], { type: "application/json" });
+  const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
-  a.href = URL.createObjectURL(blob);
+  a.href = url;
   a.download = `lifeos-backup-${todayISO()}.json`;
   a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
 };
 window.importJSON = function(e) {
-  const file = e.target.files[0];
+  const input = e.target;
+  const file = input.files[0];
   if (!file) return;
+  if (!confirm("Текущие данные будут заменены данными из файла. Продолжить?")) {
+    input.value = "";
+    return;
+  }
   const reader = new FileReader();
   reader.onload = () => {
     try {
       const parsed = JSON.parse(reader.result);
       if (!parsed.settings || !Array.isArray(parsed.accounts)) throw new Error("Неверный формат файла");
-      state = normalizeState(parsed);
+      const now = Date.now();
+      const next = normalizeState(parsed);
+      const deletedIds = { ...(state.deletedIds || {}), ...(next.deletedIds || {}) };
+      DATA_COLLECTIONS.forEach(k => {
+        const nextIds = new Set((next[k] || []).map(item => item.id));
+        (state[k] || []).forEach(oldItem => {
+          if (oldItem && oldItem.id && !nextIds.has(oldItem.id)) {
+            deletedIds[oldItem.id] = now;
+          }
+        });
+        (next[k] || []).forEach(item => {
+          item.updatedAt = Math.max(item.updatedAt || 0, now);
+          if (k === "habits" && item.logs) {
+            if (!item.logUpdatedAt || typeof item.logUpdatedAt !== "object") item.logUpdatedAt = {};
+            Object.keys(item.logs).forEach(d => {
+              item.logUpdatedAt[d] = Math.max(item.logUpdatedAt[d] || 0, now);
+            });
+          }
+        });
+      });
+      next.deletedIds = deletedIds;
+      next.isDemo = false;
+      next.settingsUpdatedAt = now;
+      state = next;
       closeModal();
       saveState();
       alert("Данные успешно восстановлены!");
     } catch (err) {
       alert("Ошибка импорта: " + err.message);
+    } finally {
+      input.value = "";
     }
+  };
+  reader.onerror = () => {
+    input.value = "";
+    alert("Не удалось прочитать файл.");
   };
   reader.readAsText(file);
 };
-window.setInsightsMonth = (m) => { insightsMonth = m; render(); };
+window.setInsightsMonth = (m) => { insightsMonth = /^\d{4}-\d{2}$/.test(m || "") ? m : todayISO().slice(0, 7); render(); };
 window.setInsightsScope = (sc) => { insightsScope = sc; render(); };
 window.clearDemoNow = function() {
-  state = createEmptyState(state.settings);
-  saveState(false);
+  if (hasRealUserData(state)) {
+    state = stripDemoData(state);
+    saveState(true);
+  } else {
+    state = createEmptyState(state.settings);
+    saveState(false);
+  }
 };
 
 window.resetDemoData = function() {
   if (!confirm("Очистить все записи и начать с чистого листа?")) return;
-  state = createEmptyState(state.settings);
+  const now = Date.now();
+  const deletedIds = { ...(state.deletedIds || {}) };
+  DATA_COLLECTIONS.forEach(k => {
+    (state[k] || []).forEach(item => {
+      if (item && item.id) deletedIds[item.id] = now;
+    });
+  });
+  const clearedCheckins = {};
+  Object.keys(state.dailyCheckins || {}).forEach(d => {
+    clearedCheckins[d] = { rating: 0, note: "", updatedAt: now };
+  });
+  const cleanSettings = { ...(state.settings || {}), defaultAccountId: "" };
+  const next = createEmptyState(cleanSettings);
+  next.deletedIds = deletedIds;
+  next.dailyCheckins = clearedCheckins;
+  next.settingsUpdatedAt = now;
+  next.updatedAt = now;
+  state = next;
   closeModal();
   saveState();
 };
@@ -3660,8 +4409,11 @@ window.resetDemoData = function() {
 // --- Appearance & Accent Color ---
 function applyAccent(key) {
   const preset = ACCENT_PRESETS[key] || ACCENT_PRESETS.indigo;
-  document.documentElement.style.setProperty("--accent", preset.color);
-  document.documentElement.style.setProperty("--accent-soft", preset.soft);
+  const isLight = document.documentElement.dataset.theme === "light";
+  const color = isLight ? preset.light : preset.dark;
+  const soft = isLight ? preset.softLight : preset.softDark;
+  document.documentElement.style.setProperty("--accent", color);
+  document.documentElement.style.setProperty("--accent-soft", soft);
 }
 applyAccent(localStorage.getItem(ACCENT_KEY) || "indigo");
 
@@ -3760,7 +4512,7 @@ window.openAppearanceModal = function() {
       <label>Акцентный цвет</label>
       <div class="swatch-row">
         ${Object.entries(ACCENT_PRESETS).map(([k, p]) => `
-          <button type="button" class="swatch-btn ${curAccent === k ? "active" : ""}" style="background:${p.color};" title="${p.name}" onclick="setAccentColor('${k}')">
+          <button type="button" class="swatch-btn ${curAccent === k ? "active" : ""}" style="background:${isDark ? p.dark : p.light};" title="${p.name}" onclick="setAccentColor('${k}')">
             ${curAccent === k ? "✓" : ""}
           </button>
         `).join("")}
@@ -3815,7 +4567,7 @@ window.openQuickExpenseModal = function() {
         <div class="field"><label>Эмодзи</label><input id="qe-emoji" value="☕" /></div>
       </div>
       <div class="form-row">
-        <div class="field"><label>Сумма</label><input id="qe-amt" type="number" step="0.01" required placeholder="250" /></div>
+        <div class="field"><label>Сумма</label><input id="qe-amt" type="number" step="0.01" min="0.01" required placeholder="250" /></div>
         <div class="field">
           <label>Валюта</label>
           <select id="qe-cur">${Object.keys(CURRENCIES).map(c => `<option value="${c}" ${c === state.settings.baseCurrency ? "selected" : ""}>${c} (${CURRENCIES[c].symbol})</option>`).join("")}</select>
@@ -3830,11 +4582,13 @@ window.openQuickExpenseModal = function() {
 window.saveQuickExpense = function(e) {
   e.preventDefault();
   if (!Array.isArray(state.quickExpenses)) state.quickExpenses = [];
+  const amt = roundMoney(document.getElementById("qe-amt").value);
+  if (!(amt > 0)) return alert("Введите сумму больше 0.");
   state.quickExpenses.push({
     id: uid(),
     name: document.getElementById("qe-name").value.trim(),
     emoji: document.getElementById("qe-emoji").value.trim() || "⚡",
-    amount: Number(document.getElementById("qe-amt").value) || 0,
+    amount: amt,
     currency: document.getElementById("qe-cur").value,
     category: document.getElementById("qe-cat").value.trim() || "Расход",
     updatedAt: Date.now()
@@ -3850,15 +4604,16 @@ window.runQuickExpense = function(id) {
   const acc = state.accounts.find(a => a.id === defAccId);
   if (!acc) return alert("Сначала создайте активный счёт.");
   const now = Date.now();
-  const accAmt = convertAmount(qe.amount, qe.currency, acc.currency);
-  acc.balance -= accAmt;
+  const accAmt = roundMoney(convertAmount(qe.amount, qe.currency, acc.currency));
+  acc.balance = roundMoney(Number(acc.balance) - accAmt);
+  delete acc._demo;
   acc.updatedAt = now;
   state.transactions.push({
     id: uid(),
     date: todayISO(),
     type: "expense",
     accountId: acc.id,
-    amount: qe.amount,
+    amount: roundMoney(qe.amount),
     currency: qe.currency,
     accountAmount: accAmt,
     category: qe.category || "Расход",
@@ -3885,6 +4640,7 @@ window.toggleArchiveAccount = function(id) {
   const acc = state.accounts.find(a => a.id === id);
   if (!acc) return;
   acc.archived = !acc.archived;
+  delete acc._demo;
   acc.updatedAt = Date.now();
   if (acc.archived && state.settings.defaultAccountId === id) {
     const nextActive = getActiveAccounts()[0];
@@ -3909,6 +4665,7 @@ window.toggleTask = function(id) {
   const tk = (state.tasks || []).find(t => t.id === id);
   if (!tk) return;
   tk.done = !tk.done;
+  delete tk._demo;
   tk.updatedAt = Date.now();
   saveState();
 };
@@ -3936,11 +4693,52 @@ window.setTargetWeightPrompt = function() {
   saveState();
 };
 
+// --- Global keyboard, tooltip dismiss & midnight rollover ---
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") {
+    const modal = document.getElementById("modal-backdrop");
+    if (modal && modal.classList.contains("open")) window.closeModal();
+    else {
+      const fabMenu = document.getElementById("fab-menu");
+      if (fabMenu && fabMenu.classList.contains("open")) window.toggleFab(false);
+    }
+    window.hideSleepTip();
+  }
+});
+document.addEventListener("pointerdown", (e) => {
+  if (!e.target || !e.target.closest || !e.target.closest("[data-tip]")) window.hideSleepTip();
+});
+window.addEventListener("scroll", window.hideSleepTip, { passive: true });
+
+let lastKnownToday = todayISO();
+function checkMidnightRollover() {
+  const nowToday = todayISO();
+  if (nowToday === lastKnownToday) return;
+  const oldMonth = lastKnownToday.slice(0, 7);
+  const newMonth = nowToday.slice(0, 7);
+  if (habitDate === lastKnownToday) habitDate = nowToday;
+  if (sleepMonth === oldMonth) sleepMonth = newMonth;
+  if (analyticsMonth === oldMonth) analyticsMonth = newMonth;
+  if (insightsMonth === oldMonth) insightsMonth = newMonth;
+  lastKnownToday = nowToday;
+  render();
+  checkBrowserNotifications();
+}
+
 // Start app
 render();
 updateSyncUI();
 checkBrowserNotifications();
 checkDailyReportReminder();
-setInterval(checkDailyReportReminder, 60000);
-document.addEventListener("visibilitychange", () => { if (!document.hidden) checkDailyReportReminder(); });
+setInterval(() => {
+  checkMidnightRollover();
+  checkDailyReportReminder();
+}, 60000);
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden) {
+    checkMidnightRollover();
+    checkDailyReportReminder();
+    if (restTimerRunning) syncRestTimerTick();
+  }
+});
 initFirebaseSync();

@@ -2,7 +2,7 @@
 <html lang="ru" data-theme="dark">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <title>LifeOS — Финансы, Привычки, Тренировки и Сон</title>
 
   <!-- ==================== PWA НАСТРОЙКИ ==================== -->
@@ -14,7 +14,7 @@
   <meta name="application-name" content="LifeOS" />
   <meta name="description" content="Персональный трекер финансов, привычек, тренировок и сна с умной облачной синхронизацией." />
   <link id="pwa-icon" rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='112' fill='%230f1117'/%3E%3Cpath d='M256 92L392 256L256 420L120 256Z' fill='none' stroke='%236366f1' stroke-width='28'/%3E%3Ccircle cx='256' cy='256' r='44' fill='%2310b981'/%3E%3C/svg%3E" />
-  <link rel="apple-touch-icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='112' fill='%230f1117'/%3E%3Cpath d='M256 92L392 256L256 420L120 256Z' fill='none' stroke='%236366f1' stroke-width='28'/%3E%3Ccircle cx='256' cy='256' r='44' fill='%2310b981'/%3E%3C/svg%3E" />
+  <link rel="apple-touch-icon" sizes="180x180" href="./icons/apple-touch-icon.png" />
   <link rel="manifest" href="./manifest.json" />
 
   <link rel="stylesheet" href="./style.css" />
@@ -31,9 +31,9 @@
       <span class="sync-dot" id="mobile-sync-dot"></span>
       <span id="mobile-sync-label">Синхр.</span>
     </button>
-    <button class="btn btn-sm" id="mobile-privacy-btn" onclick="togglePrivacy()" title="Скрыть/показать суммы">👁</button>
-    <button class="btn btn-sm" onclick="openAppearanceModal()" title="Внешний вид">🎨</button>
-    <button class="btn btn-sm" onclick="openBackupModal()" title="Бэкап">💾</button>
+    <button class="btn btn-sm" id="mobile-privacy-btn" onclick="togglePrivacy()" title="Скрыть/показать суммы" aria-label="Скрыть или показать суммы">👁</button>
+    <button class="btn btn-sm" onclick="openAppearanceModal()" title="Внешний вид" aria-label="Внешний вид и уведомления">🎨</button>
+    <button class="btn btn-sm" onclick="openBackupModal()" title="Бэкап" aria-label="Резервная копия и импорт">💾</button>
   </div>
 </div>
 
@@ -57,9 +57,9 @@
         <span id="desktop-sync-label" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">Локальный режим</span>
       </button>
       <div class="sidebar-actions">
-        <button class="icon-btn" id="desktop-privacy-btn" onclick="togglePrivacy()" title="Скрыть суммы">👁</button>
-        <button class="icon-btn" onclick="openAppearanceModal()" title="Внешний вид">🎨</button>
-        <button class="icon-btn" onclick="openBackupModal()" title="Бэкап">💾</button>
+        <button class="icon-btn" id="desktop-privacy-btn" onclick="togglePrivacy()" title="Скрыть суммы" aria-label="Скрыть или показать суммы">👁</button>
+        <button class="icon-btn" onclick="openAppearanceModal()" title="Внешний вид" aria-label="Внешний вид и уведомления">🎨</button>
+        <button class="icon-btn" onclick="openBackupModal()" title="Бэкап" aria-label="Резервная копия и импорт">💾</button>
       </div>
     </div>
   </aside>
