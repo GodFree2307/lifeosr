@@ -2,7 +2,7 @@
 // СЕЛЕКТОРЫ И ПРОИЗВОДНЫЕ РАСЧЁТЫ
 // =========================================================================
 import { CURRENCIES, DEFAULT_CATEGORIES } from "./constants.js";
-import { todayISO, offsetISO, diffDaysISO, dateToLocalISO } from "./utils.js";
+import { todayISO, offsetISO, diffDaysISO, dateToLocalISO, roundMoney } from "./utils.js";
 import { store } from "./state.js";
 
 export function convertAmount(amount, fromCur, toCur) {
@@ -294,4 +294,53 @@ export function filterTransactionsList(list) {
     if (q && !(tx.category || "").toLowerCase().includes(q) && !(tx.note || "").toLowerCase().includes(q)) return false;
     return true;
   });
+}
+
+export function getSleepTargetMin() {
+  const raw = Number(store.state.settings && store.state.settings.targetSleepMin);
+  if (!raw || isNaN(raw)) return 420;
+  return Math.min(720, Math.max(240, Math.round(raw)));
+}
+
+export function getDepositMonthlyIncome(acc) {
+  if (!acc || acc.type !== "deposit") return 0;
+  const rate = Number(acc.rate) || 0;
+  const bal = Number(acc.balance) || 0;
+  if (!(rate > 0) || !(bal > 0)) return 0;
+  return roundMoney((bal * rate / 100) / 12);
+}
+
+export function getGoalMonthlyNeed(goal) {
+  const remaining = Math.max(0, roundMoney((Number(goal?.target) || 0) - (Number(goal?.saved) || 0)));
+  if (remaining <= 0) return { status: "done", remaining: 0 };
+  if (!goal?.deadline) return { status: "no_deadline", remaining };
+  const daysLeft = diffDaysISO(goal.deadline, todayISO());
+  if (daysLeft < 0) return { status: "overdue", remaining, daysLeft };
+  if (daysLeft === 0) return { status: "today", remaining, daysLeft: 0 };
+  if (daysLeft < 30) {
+    return { status: "days", remaining, daysLeft, perDay: roundMoney(remaining / daysLeft) };
+  }
+  const monthsLeft = daysLeft / 30.4375;
+  return {
+    status: "months",
+    remaining,
+    daysLeft,
+    monthsRounded: Math.max(1, Math.round(monthsLeft)),
+    perMonth: roundMoney(remaining / monthsLeft)
+  };
+}
+
+export function getDebtPayoffEstimate(debt) {
+  if (!debt || debt.type !== "installment") return null;
+  const rem = Math.max(0, roundMoney((Number(debt.totalAmount) || 0) - (Number(debt.paidAmount) || 0)));
+  const monthly = Number(debt.monthlyPayment) || 0;
+  if (!(rem > 0) || !(monthly > 0)) return null;
+  const paymentsLeft = Math.ceil(rem / monthly);
+  if (paymentsLeft > 600) return { paymentsLeft, payoffMonth: "> 50 лет" };
+  const offsetMonths = isDebtPaidThisMonth(debt) ? paymentsLeft : Math.max(0, paymentsLeft - 1);
+  const d = new Date();
+  d.setDate(1);
+  d.setMonth(d.getMonth() + offsetMonths);
+  const payoffMonth = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+  return { paymentsLeft, payoffMonth };
 }

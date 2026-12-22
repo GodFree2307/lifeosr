@@ -130,15 +130,17 @@ async function ensureFirebaseSdk() {
 }
 
 function buildWritePayload(payloadStr, updatedAt) {
+  const numTs = Number(updatedAt);
+  const safeUpdatedAt = Number.isFinite(numTs) && numTs > 0 ? numTs : Date.now();
   if (syncMode === "auth" && authUser) {
     return {
       payload: payloadStr,
-      updatedAt,
+      updatedAt: safeUpdatedAt,
       schemaVersion: 2,
       ownerUid: authUser.uid
     };
   }
-  return { payload: payloadStr, updatedAt };
+  return { payload: payloadStr, updatedAt: safeUpdatedAt };
 }
 
 async function applyRemotePayload(payloadStr) {
@@ -685,9 +687,14 @@ export async function migrateLegacyCodeToAccount(e) {
     merged.updatedAt = Date.now();
     store.state = merged;
     localStorage.setItem(STORAGE_KEY, JSON.stringify(merged));
-    localStorage.removeItem(SYNC_CODE_KEY);
     onRemoteRenderHook();
     await pushToCloud();
+    if (syncStatus === "error") {
+      showToast("Данные объединены локально, но облако вернуло ошибку: " + (syncErrorMsg || "проверьте сеть"), { type: "error", duration: 7000 });
+      openSyncModal();
+      return;
+    }
+    localStorage.removeItem(SYNC_CODE_KEY);
     showToast("✅ Данные со старого кода перенесены в аккаунт!", { type: "success", duration: 6000 });
     openSyncModal();
   } catch (err) {

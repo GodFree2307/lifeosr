@@ -121,6 +121,7 @@ export function hasDemoItems(s) {
 export function normalizeState(s) {
   if (!s || typeof s !== "object") return createDefaultState();
   const fallbackTs = s.updatedAt || Date.now();
+  if (!Number.isFinite(Number(s.updatedAt)) || Number(s.updatedAt) <= 0) s.updatedAt = fallbackTs;
   if (!s.deletedIds || typeof s.deletedIds !== "object") s.deletedIds = {};
   if (!s.settingsUpdatedAt) s.settingsUpdatedAt = fallbackTs;
   if (!s.dailyCheckins || typeof s.dailyCheckins !== "object") s.dailyCheckins = {};

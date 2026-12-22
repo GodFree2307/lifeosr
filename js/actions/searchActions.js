@@ -155,12 +155,12 @@ function buildSearchResultsHtml(rawQuery) {
 
   // 9. Sleep logs
   pushGroup("Записи сна", (state.sleepLogs || [])
-    .filter(s => `${s.date || ""} ${(s.tags || []).join(" ")}`.toLowerCase().includes(q))
+    .filter(s => `${s.date || ""} ${(s.tags || []).join(" ")} ${s.note || ""}`.toLowerCase().includes(q))
     .sort((a, b) => (b.date || "").localeCompare(a.date || ""))
     .map(s => ({
       icon: "🌙",
       title: `${s.date} • ${s.bedtime} → ${s.waketime}`,
-      sub: `${s.quality ? `⭐ ${s.quality}/5` : "Без оценки"}${(s.tags || []).length ? ` • ${s.tags.join(", ")}` : ""}`,
+      sub: `${s.quality ? `⭐ ${s.quality}/5` : "Без оценки"}${(s.tags || []).length ? ` • ${s.tags.join(", ")}` : ""}${s.note ? ` • ${s.note}` : ""}`,
       kind: "sleep",
       id: s.id
     })));

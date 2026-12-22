@@ -7,6 +7,7 @@ export const AUTH_MODE_KEY = "lifeos_auth_enabled";
 export const THEME_KEY = "lifeos_theme";
 export const PRIVACY_KEY = "lifeos_privacy";
 export const ACCENT_KEY = "lifeos_accent";
+export const LAST_BACKUP_KEY = "lifeos_last_backup_at";
 
 export const ACCENT_PRESETS = {
   indigo:  { name: "Индиго",     dark: "#6366f1", light: "#4f46e5", softDark: "rgba(99, 102, 241, 0.16)",  softLight: "rgba(79, 70, 229, 0.12)" },

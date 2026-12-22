@@ -1,8 +1,8 @@
 // =========================================================================
 // ДЕЙСТВИЯ: ИНСАЙТЫ, ВНЕШНИЙ ВИД, УВЕДОМЛЕНИЯ, БЭКАП И СБРОС
 // =========================================================================
-import { ACCENT_KEY, ACCENT_PRESETS, DATA_COLLECTIONS } from "../constants.js";
-import { todayISO, dateToLocalISO, calcSleepDurationMin, fmtDuration } from "../utils.js";
+import { ACCENT_KEY, ACCENT_PRESETS, DATA_COLLECTIONS, LAST_BACKUP_KEY } from "../constants.js";
+import { todayISO, dateToLocalISO, calcSleepDurationMin, fmtDuration, utf8ByteLength, fmtBytes } from "../utils.js";
 import {
   store,
   createEmptyState,
@@ -280,10 +280,34 @@ export function openAppearanceModal() {
 
 // --- Backup, Import & Reset ---
 export function openBackupModal() {
+  const s = store.state;
+  const bytes = utf8ByteLength(JSON.stringify(s));
+  const maxBytes = 950000;
+  const pct = Math.min(100, Math.round((bytes / maxBytes) * 100));
+  const barColor = pct >= 90 ? "var(--red)" : pct >= 70 ? "var(--amber)" : "var(--green)";
+  const cutoff = Date.now() - 30 * 86400000;
+  const staleDeletedCount = Object.values(s.deletedIds || {}).filter(ts => Number(ts) > 0 && Number(ts) < cutoff).length;
+  const lastBackupTs = Number((typeof localStorage !== "undefined" && localStorage.getItem(LAST_BACKUP_KEY)) || 0);
+  const lastBackupStr = lastBackupTs > 0 ? new Date(lastBackupTs).toLocaleString("ru-RU") : "Ещё не делался";
+
   openModal(`
     <div class="modal-header">
       <h3 class="modal-title">💾 Резервная копия (JSON)</h3>
       <button class="modal-close" onclick="closeModal()" aria-label="Закрыть">×</button>
+    </div>
+    <div class="backup-stats">
+      <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:6px;">
+        <span>Размер данных (облако): <b>${fmtBytes(bytes)}</b> / 950 КБ</span>
+        <span class="text-muted">${pct}%</span>
+      </div>
+      <div class="progress-bar" style="margin-bottom:8px;">
+        <div class="progress-fill" style="width:${pct}%;background:${barColor};"></div>
+      </div>
+      <div class="text-muted" style="font-size:12px;margin-bottom:4px;">
+        Счетов: <b>${(s.accounts || []).length}</b> • Операций: <b>${(s.transactions || []).length}</b> • Привычек: <b>${(s.habits || []).length}</b> • Тренировок: <b>${(s.workouts || []).length}</b> • Снов: <b>${(s.sleepLogs || []).length}</b>
+      </div>
+      <div class="text-muted" style="font-size:12px;">Последний бэкап JSON: <b>${lastBackupStr}</b></div>
+      ${staleDeletedCount > 0 ? `<button type="button" class="btn btn-xs" style="margin-top:8px;" onclick="pruneDeletedIds()">🧹 Очистить старые метки (${staleDeletedCount})</button>` : ""}
     </div>
     <p style="margin-top:0;color:var(--text-muted);font-size:13px;">Можно скачать все данные в файл или восстановить из бэкапа.</p>
     <div class="stack" style="gap:10px;">
@@ -298,6 +322,22 @@ export function openBackupModal() {
   `);
 }
 
+export function pruneDeletedIds() {
+  const cutoff = Date.now() - 30 * 86400000;
+  const del = store.state.deletedIds || {};
+  let removed = 0;
+  Object.keys(del).forEach(k => {
+    if (Number(del[k]) > 0 && Number(del[k]) < cutoff) {
+      delete del[k];
+      removed++;
+    }
+  });
+  store.state.deletedIds = del;
+  if (removed > 0) saveState(true);
+  openBackupModal();
+  showToast(removed > 0 ? `Очищено старых меток удаления: ${removed}` : "Старых меток удаления нет", { type: "info", duration: 2800 });
+}
+
 export function exportJSON() {
   const blob = new Blob([JSON.stringify(store.state, null, 2)], { type: "application/json" });
   const url = URL.createObjectURL(blob);
@@ -306,6 +346,7 @@ export function exportJSON() {
   a.download = `lifeos-backup-${todayISO()}.json`;
   a.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
+  try { localStorage.setItem(LAST_BACKUP_KEY, String(Date.now())); } catch {}
   showToast("Резервная копия JSON скачана", { type: "success", duration: 2800 });
 }
 

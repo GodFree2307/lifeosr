@@ -183,3 +183,14 @@ export function escapeCsvCell(v) {
   if (/^[=+\-@\t\r]/.test(s)) s = "'" + s;
   return `"${s.replace(/"/g, '""')}"`;
 }
+
+export function utf8ByteLength(str) {
+  return new TextEncoder().encode(String(str ?? "")).length;
+}
+
+export function fmtBytes(bytes) {
+  const n = Math.max(0, Number(bytes) || 0);
+  if (n < 1024) return `${Math.round(n)} Б`;
+  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1).replace(/\.0$/, "")} КБ`;
+  return `${(n / (1024 * 1024)).toFixed(2)} МБ`;
+}

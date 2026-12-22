@@ -9,6 +9,7 @@ import {
   registerUiRender,
   closeModal,
   executePendingConfirm,
+  showToast,
   toggleFab,
   applyAccent,
   toggleTheme,
@@ -50,10 +51,20 @@ import * as sleepActions from "./js/actions/sleepActions.js";
 import * as settingsActions from "./js/actions/settingsActions.js";
 import * as searchActions from "./js/actions/searchActions.js";
 
-// --- Offline Service Worker ---
+// --- Offline Service Worker + update toast ---
 if ("serviceWorker" in navigator && window.location.protocol.startsWith("http")) {
   window.addEventListener("load", () => {
-    navigator.serviceWorker.register("./sw.js").catch(err => console.warn("SW register skipped:", err));
+    navigator.serviceWorker.register("./sw.js").then(reg => {
+      reg.addEventListener("updatefound", () => {
+        const nextWorker = reg.installing;
+        if (!nextWorker) return;
+        nextWorker.addEventListener("statechange", () => {
+          if (nextWorker.state === "installed" && navigator.serviceWorker.controller) {
+            showToast("Доступно обновление LifeOS — обновите страницу", { type: "info", duration: 8000 });
+          }
+        });
+      });
+    }).catch(err => console.warn("SW register skipped:", err));
   });
 }
 
@@ -122,6 +133,11 @@ function goPage(page, pushHash = true) {
   window.scrollTo({ top: 0, behavior: "smooth" });
 }
 
+function openDayInHabits(iso) {
+  goPage("habits");
+  habitsActions.setHabitDate(iso);
+}
+
 function setFinanceTabAndHash(t) {
   if (!VALID_FINANCE_TABS.has(t)) return;
   financeActions.setFinanceTab(t);
@@ -152,6 +168,7 @@ searchActions.registerSearchNav({
 // --- Bind inline DOM handlers on window ---
 Object.assign(window, {
   goPage,
+  openDayInHabits,
   closeModal,
   executePendingConfirm,
   toggleFab,
@@ -188,6 +205,8 @@ Object.assign(window, {
   showMoreHistory: financeActions.showMoreHistory,
   showAllHistory: financeActions.showAllHistory,
   openHistoryForCategory: openHistoryForCategoryAndHash,
+  openCategoryManagerModal: financeActions.openCategoryManagerModal,
+  renameCategory: financeActions.renameCategory,
   changeBaseCurrency: financeActions.changeBaseCurrency,
   toggleArchivedAccounts: financeActions.toggleArchivedAccounts,
   toggleArchiveAccount: financeActions.toggleArchiveAccount,
@@ -196,6 +215,7 @@ Object.assign(window, {
   saveAccount: financeActions.saveAccount,
   deleteAccount: financeActions.deleteAccount,
   openTxModal: financeActions.openTxModal,
+  duplicateTx: financeActions.duplicateTx,
   onTxTypeChange: financeActions.onTxTypeChange,
   updateTxConversion: financeActions.updateTxConversion,
   updateTxConvFromRate: financeActions.updateTxConvFromRate,
@@ -215,6 +235,7 @@ Object.assign(window, {
   openRecurringModal: financeActions.openRecurringModal,
   saveRecurring: financeActions.saveRecurring,
   runRecurring: financeActions.runRecurring,
+  runDueRecurring: financeActions.runDueRecurring,
   deleteRecurring: financeActions.deleteRecurring,
   openDebtModal: financeActions.openDebtModal,
   saveDebt: financeActions.saveDebt,
@@ -282,6 +303,8 @@ Object.assign(window, {
   openSleepModal: sleepActions.openSleepModal,
   saveSleep: sleepActions.saveSleep,
   deleteSleep: sleepActions.deleteSleep,
+  openSleepGoalModal: sleepActions.openSleepGoalModal,
+  saveSleepGoal: sleepActions.saveSleepGoal,
 
   // Settings, Insights, Backup & Notifications
   setInsightsMonth: settingsActions.setInsightsMonth,
@@ -293,6 +316,7 @@ Object.assign(window, {
   saveDailyReminderSettings: settingsActions.saveDailyReminderSettings,
   testDailyReminder: settingsActions.testDailyReminder,
   openBackupModal: settingsActions.openBackupModal,
+  pruneDeletedIds: settingsActions.pruneDeletedIds,
   exportJSON: settingsActions.exportJSON,
   importJSON: settingsActions.importJSON,
   clearDemoNow: settingsActions.clearDemoNow,

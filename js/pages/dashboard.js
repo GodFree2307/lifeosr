@@ -1,9 +1,10 @@
 // =========================================================================
 // СТРАНИЦА: ОБЗОР (DASHBOARD)
 // =========================================================================
-import { esc, todayISO, calcSleepDurationMin, fmtDuration } from "../utils.js";
+import { DAY_RATINGS } from "../constants.js";
+import { esc, todayISO, offsetISO, calcSleepDurationMin, fmtDuration } from "../utils.js";
 import { store, hasRealUserData, hasDemoItems } from "../state.js";
-import { getTotalsInBase, getActiveAccounts, getUpcomingAlerts, getFreeMoneyStats, isHabitScheduled, isHabitDone, fmtMoney } from "../selectors.js";
+import { getTotalsInBase, getActiveAccounts, getUpcomingAlerts, getFreeMoneyStats, isHabitScheduled, isHabitDone, fmtMoney, getSleepTargetMin } from "../selectors.js";
 import { renderHabitRow } from "./habits.js";
 
 export function renderDashboard() {
@@ -14,6 +15,23 @@ export function renderDashboard() {
   const alerts = getUpcomingAlerts();
   const lastSleep = [...store.state.sleepLogs].sort((a, b) => b.date.localeCompare(a.date))[0];
   const lastWorkout = [...store.state.workouts].sort((a, b) => b.date.localeCompare(a.date))[0];
+  const todayCheckin = (store.state.dailyCheckins && store.state.dailyCheckins[t]) || { rating: 0, note: "" };
+  const sleepTarget = getSleepTargetMin();
+  const shortDow = ["Вс", "Пн", "Вт", "Ср", "Чт", "Пт", "Сб"];
+  const weekDays = [];
+  for (let i = -6; i <= 0; i++) {
+    const iso = offsetISO(i, t);
+    const dObj = new Date(iso + "T00:00:00");
+    const ch = store.state.dailyCheckins && store.state.dailyCheckins[iso];
+    const mood = ch && ch.rating ? ((DAY_RATINGS.find(r => r.v === ch.rating) || {}).emoji || "") : "";
+    const sched = store.state.habits.filter(h => isHabitScheduled(h, iso));
+    const hDone = sched.filter(h => isHabitDone(h, iso)).length;
+    const hPct = sched.length ? (hDone / sched.length) : 0;
+    const sLog = store.state.sleepLogs.find(s => s.date === iso);
+    const goodSleep = sLog && calcSleepDurationMin(sLog.bedtime, sLog.waketime) >= sleepTarget;
+    const hasW = store.state.workouts.some(w => w.date === iso);
+    weekDays.push({ iso, dow: shortDow[dObj.getDay()], dayNum: iso.slice(8), mood, hPct, hasSched: sched.length > 0, goodSleep, hasW, isToday: iso === t });
+  }
 
   let banners = "";
   if (alerts.length) {
@@ -83,6 +101,35 @@ export function renderDashboard() {
         <div class="kpi-sub">
           ${lastSleep ? `${lastSleep.bedtime} → ${lastSleep.waketime}${lastSleep.quality ? ` • ⭐ ${lastSleep.quality}/5` : ""}` : "Нет записей"}
         </div>
+      </div>
+    </div>
+
+    <div class="card" style="margin-bottom:16px;">
+      <div class="card-header" style="margin-bottom:10px;">
+        <h2 class="card-title">✨ Настроение и неделя (7 дней)</h2>
+        <button class="btn btn-xs" onclick="openDayInHabits('${t}')">📝 Заметка</button>
+      </div>
+      <div class="rating-row" style="margin-bottom:12px;">
+        ${DAY_RATINGS.map(r => `
+          <button type="button" class="rating-btn ${todayCheckin.rating === r.v ? "active" : ""}" onclick="setDayRating('${t}', ${r.v})" title="Оценка дня ${r.v}/5">
+            <span>${r.emoji}</span><span>${r.label}</span>
+          </button>
+        `).join("")}
+      </div>
+      <div class="week-strip">
+        ${weekDays.map(wd => {
+          const habitDot = !wd.hasSched ? "" : wd.hPct >= 0.8 ? `<span class="w-dot dot-green" title="Привычки ≥80%"></span>` : wd.hPct > 0 ? `<span class="w-dot dot-amber" title="Привычки частично"></span>` : "";
+          const sleepDot = wd.goodSleep ? `<span class="w-dot dot-cyan" title="Сон в норме"></span>` : "";
+          const workDot = wd.hasW ? `<span class="w-dot dot-accent" title="Тренировка"></span>` : "";
+          return `
+            <button type="button" class="week-day-btn ${wd.isToday ? "today" : ""}" onclick="openDayInHabits('${wd.iso}')" title="${wd.iso}">
+              <span class="week-dow">${wd.dow}</span>
+              <span class="week-num">${wd.dayNum}</span>
+              <span class="week-mood">${wd.mood || "·"}</span>
+              <span class="week-dots">${habitDot}${sleepDot}${workDot}</span>
+            </button>
+          `;
+        }).join("")}
       </div>
     </div>
 

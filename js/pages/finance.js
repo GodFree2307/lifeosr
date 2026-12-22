@@ -15,7 +15,10 @@ import {
   getOrderedAccounts,
   getOrderedTransactions,
   getFreeMoneyStats,
-  filterTransactionsList
+  filterTransactionsList,
+  getDepositMonthlyIncome,
+  getGoalMonthlyNeed,
+  getDebtPayoffEstimate
 } from "../selectors.js";
 
 export function renderTxItem(tx) {
@@ -84,6 +87,7 @@ export function renderFinanceHistory() {
         <h2 class="card-title">📜 Полная история операций (<span id="history-count">${res.count}</span>)</h2>
         <div style="display:flex;gap:8px;flex-wrap:wrap;">
           ${hasActiveFilters ? `<button class="btn btn-sm" onclick="resetHistoryFilters()">✕ Сбросить</button>` : ""}
+          <button class="btn btn-sm" onclick="openCategoryManagerModal()">🏷️ Категории</button>
           <button class="btn btn-sm" onclick="exportTransactionsCSV(true)">⬇️ Экспорт CSV</button>
           <button class="btn btn-sm btn-primary" onclick="openTxModal()">+ Операция</button>
         </div>
@@ -454,7 +458,10 @@ export function renderFinance() {
           ${getActiveAccounts().length ? getOrderedAccounts().map(a => {
             const isDep = a.type === "deposit";
             const isDef = a.id === defAccId;
-            const depInfo = isDep && a.endDate ? ` • до ${a.endDate}${a.rate ? ` (${a.rate}%)` : ""}` : "";
+            const monthlyInc = isDep ? getDepositMonthlyIncome(a) : 0;
+            const depInfo = isDep
+              ? `${a.endDate ? ` • до ${a.endDate}` : ""}${a.rate ? ` (${a.rate}%)` : ""}${monthlyInc > 0 ? ` • ≈ +${fmtMoney(monthlyInc, a.currency)}/мес` : ""}`
+              : "";
             return `
               <div class="list-item account-row">
                 <div class="account-row-info">
@@ -523,6 +530,25 @@ export function renderFinance() {
         </div>
         ${state.goals.length ? state.goals.map(g => {
           const pct = Math.min(100, Math.round((g.saved / Math.max(1, g.target)) * 100));
+          const need = getGoalMonthlyNeed(g);
+          let hintCls = "";
+          let hintText = "";
+          if (need.status === "done") {
+            hintCls = "done";
+            hintText = "🎉 Цель достигнута!";
+          } else if (need.status === "overdue") {
+            hintCls = "overdue";
+            hintText = `⚠️ Срок истёк (${Math.abs(need.daysLeft)} дн. назад) • осталось ${fmtMoney(need.remaining, g.currency)}`;
+          } else if (need.status === "today") {
+            hintCls = "today";
+            hintText = `⏰ Срок сегодня • осталось ${fmtMoney(need.remaining, g.currency)}`;
+          } else if (need.status === "days") {
+            hintText = `Осталось ${need.daysLeft} дн. • нужно ≈ ${fmtMoney(need.perDay, g.currency)}/день`;
+          } else if (need.status === "months") {
+            hintText = `Осталось ~${need.monthsRounded} мес. • нужно ≈ ${fmtMoney(need.perMonth, g.currency)}/мес`;
+          } else {
+            hintText = `Осталось накопить: ${fmtMoney(need.remaining, g.currency)}`;
+          }
           return `
             <div class="list-item" style="flex-direction:column;align-items:stretch;">
               <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
@@ -541,6 +567,7 @@ export function renderFinance() {
                 <div class="progress-fill" style="width:${pct}%;background:var(--green);"></div>
               </div>
               <div class="text-muted" style="font-size:12px;">Накоплено ${fmtMoney(g.saved, g.currency)} из ${fmtMoney(g.target, g.currency)}</div>
+              <div class="goal-hint ${hintCls}">${hintText}</div>
             </div>
           `;
         }).join("") : `<div class="empty-state">Целей пока нет</div>`}
@@ -548,12 +575,25 @@ export function renderFinance() {
     `;
   } else if (financeTab === "recurring") {
     const todayDay = new Date().getDate();
+    const dueList = state.recurring.filter(r => !isRecurringPaidThisMonth(r) && Number(r.dayOfMonth) <= todayDay && state.accounts.some(a => a.id === r.accountId));
+    const totalRecExp = state.recurring.filter(r => r.type !== "income").reduce((s, r) => s + convertAmount(r.amount, r.currency, base), 0);
+    const totalRecInc = state.recurring.filter(r => r.type === "income").reduce((s, r) => s + convertAmount(r.amount, r.currency, base), 0);
+    const unpaidCount = state.recurring.filter(r => !isRecurringPaidThisMonth(r)).length;
     tabBody = `
       <div class="card">
         <div class="card-header">
           <h2 class="card-title">🔁 Регулярные платежи</h2>
-          <button class="btn btn-sm btn-primary" onclick="openRecurringModal()">+ Добавить</button>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            ${dueList.length > 0 ? `<button class="btn btn-sm btn-green" onclick="runDueRecurring()">⚡ Провести на сегодня (${dueList.length})</button>` : ""}
+            <button class="btn btn-sm btn-primary" onclick="openRecurringModal()">+ Добавить</button>
+          </div>
         </div>
+        ${state.recurring.length ? `
+          <div style="display:flex;gap:12px;flex-wrap:wrap;padding:9px 12px;border-radius:10px;background:var(--bg);border:1px solid var(--border);margin-bottom:12px;font-size:12.5px;">
+            <span>В месяц: <b class="text-red">−${fmtMoney(totalRecExp, base)}</b>${totalRecInc > 0 ? ` / <b class="text-green">+${fmtMoney(totalRecInc, base)}</b>` : ""}</span>
+            <span>Осталось в этом мес.: <b>${unpaidCount}</b></span>
+          </div>
+        ` : ""}
         ${state.recurring.length ? state.recurring.map(r => {
           const acc = state.accounts.find(a => a.id === r.accountId);
           const daysLeft = daysUntilDayOfMonth(Number(r.dayOfMonth));
@@ -621,6 +661,7 @@ export function renderFinance() {
           const pct = totalAmt > 0 ? Math.min(100, Math.round((paidAmt / totalAmt) * 100)) : 0;
           const isClosed = remAmt <= 0;
           const isInst = d.type === "installment";
+          const est = !isClosed && isInst ? getDebtPayoffEstimate(d) : null;
           return `
             <div class="list-item" style="flex-direction:column;align-items:stretch;${isClosed ? "opacity:0.6;" : ""}">
               <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap;">
@@ -632,7 +673,7 @@ export function renderFinance() {
                     </span>
                   </div>
                   <div class="text-muted" style="font-size:12px;margin-top:3px;">
-                    ${isInst && d.paymentDay ? `Платёж ${d.paymentDay}-го числа` : ""}${d.dueDate ? `${isInst && d.paymentDay ? " • " : ""}Срок до ${d.dueDate}` : ""}${d.note ? ` • ${esc(d.note)}` : ""}
+                    ${isInst && d.paymentDay ? `Платёж ${d.paymentDay}-го числа` : ""}${est ? ` • ~${est.paymentsLeft} плат. (до ${est.payoffMonth})` : ""}${d.dueDate ? `${(isInst && d.paymentDay) || est ? " • " : ""}Срок до ${d.dueDate}` : ""}${d.note ? ` • ${esc(d.note)}` : ""}
                   </div>
                 </div>
                 <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">

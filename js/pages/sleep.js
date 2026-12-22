@@ -10,6 +10,7 @@ import {
   avgClockTime
 } from "../utils.js";
 import { store } from "../state.js";
+import { getSleepTargetMin } from "../selectors.js";
 
 export function renderSleep() {
   const state = store.state;
@@ -18,6 +19,10 @@ export function renderSleep() {
   const [yr, mo] = sleepMonth.split("-").map(Number);
   const daysInMonth = new Date(yr, mo, 0).getDate();
   const monthLogs = state.sleepLogs.filter(s => s.date.startsWith(sleepMonth));
+  const targetMin = getSleepTargetMin();
+  const warnMin = Math.max(180, targetMin - 60);
+  const metGoal = monthLogs.filter(l => calcSleepDurationMin(l.bedtime, l.waketime) >= targetMin).length;
+  const balanceMin = Math.round(monthLogs.reduce((s, l) => s + (calcSleepDurationMin(l.bedtime, l.waketime) - targetMin), 0));
 
   const avgDur = monthLogs.length
     ? monthLogs.reduce((s, l) => s + calcSleepDurationMin(l.bedtime, l.waketime), 0) / monthLogs.length : 0;
@@ -63,7 +68,7 @@ export function renderSleep() {
       const bedAx = timeToSleepAxisMin(log.bedtime);
       const wakeAx = timeToSleepAxisMin(log.waketime);
       const dur = calcSleepDurationMin(log.bedtime, log.waketime);
-      const color = dur >= 420 ? "var(--green)" : dur >= 360 ? "var(--accent)" : "var(--amber)";
+      const color = dur >= targetMin ? "var(--green)" : dur >= warnMin ? "var(--accent)" : "var(--amber)";
       const qStr = log.quality ? ` | Качество: ${log.quality}/5` : "";
       const tStr = (log.tags && log.tags.length) ? ` | ${log.tags.join(", ")}` : "";
       const tipData = esc(`${log.date} | ${log.bedtime}→${log.waketime} (${fmtDuration(dur)})${qStr}${tStr}`);
@@ -89,8 +94,9 @@ export function renderSleep() {
         <h1 class="page-title">Трекер сна</h1>
         <div class="page-sub">Ось Y: снизу 12:01 → центр 00:00 → верх 12:00 • оценки качества и теги</div>
       </div>
-      <div style="display:flex;gap:8px;align-items:center;">
+      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
         <input type="month" value="${sleepMonth}" style="width:auto;" onchange="setSleepMonth(this.value)" />
+        <button class="btn" onclick="openSleepGoalModal()">🎯 Цель: ${fmtDuration(targetMin)}</button>
         <button class="btn btn-primary" onclick="openSleepModal()">+ Запись сна</button>
       </div>
     </div>
@@ -99,7 +105,7 @@ export function renderSleep() {
       <div class="card">
         <div class="kpi-label">Средняя длительность</div>
         <div class="kpi-value">${monthLogs.length ? fmtDuration(avgDur) : "—"}</div>
-        <div class="kpi-sub">Записей: ${monthLogs.length}</div>
+        <div class="kpi-sub">${monthLogs.length ? `Норма: ${metGoal}/${monthLogs.length} • Баланс: <b class="${balanceMin >= 0 ? "text-green" : "text-red"}">${balanceMin >= 0 ? "+" : "−"}${fmtDuration(Math.abs(balanceMin))}</b>` : "Записей: 0"}</div>
       </div>
       <div class="card">
         <div class="kpi-label">Среднее качество</div>
@@ -121,10 +127,10 @@ export function renderSleep() {
     <div class="card" style="margin-bottom:16px;">
       <div class="card-header">
         <h2 class="card-title">График сна за месяц (${sleepMonth})</h2>
-        <div style="display:flex;gap:10px;font-size:12px;">
-          <span style="color:var(--green);">■ ≥ 7ч</span>
-          <span style="color:var(--accent);">■ 6–7ч</span>
-          <span style="color:var(--amber);">■ &lt; 6ч</span>
+        <div style="display:flex;gap:10px;font-size:12px;flex-wrap:wrap;">
+          <span style="color:var(--green);">■ ≥ ${fmtDuration(targetMin)}</span>
+          <span style="color:var(--accent);">■ ${fmtDuration(warnMin)}–${fmtDuration(targetMin)}</span>
+          <span style="color:var(--amber);">■ &lt; ${fmtDuration(warnMin)}</span>
         </div>
       </div>
       <div class="chart-wrap chart-wrap-wide">
@@ -181,6 +187,7 @@ export function renderSleep() {
           <div style="min-width:0;flex:1;">
             <div><strong>${l.date}</strong> • <span class="text-muted">${l.bedtime} → ${l.waketime}</span></div>
             ${(l.tags && l.tags.length) ? `<div style="display:flex;gap:4px;flex-wrap:wrap;margin-top:4px;">${l.tags.map(tg => `<span class="badge badge-cyan">${esc(tg)}</span>`).join("")}</div>` : ""}
+            ${l.note ? `<div class="workout-note">📝 ${esc(l.note)}</div>` : ""}
           </div>
           <div style="display:flex;align-items:center;gap:6px;flex-shrink:0;flex-wrap:wrap;justify-content:flex-end;">
             ${l.quality ? `<span class="badge badge-amber">⭐ ${l.quality}/5</span>` : ""}

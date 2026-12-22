@@ -1,0 +1,11 @@
+# Secrets & Firebase service accounts
+*-firebase-adminsdk-*.json
+*service-account*.json
+*.pem
+.env
+.env.*
+
+# Local backups & OS/tooling junk
+cloud_backup_*.json
+.DS_Store
+node_modules/

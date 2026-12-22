@@ -11,6 +11,7 @@ import {
   restoreUndoSnapshot
 } from "../state.js";
 import { openModal, closeModal, showToast } from "../ui.js";
+import { getSleepTargetMin } from "../selectors.js";
 
 let renderFn = () => {};
 export function registerSleepRender(fn) {
@@ -107,6 +108,10 @@ export function openSleepModal(editId = null) {
           ${SLEEP_TAGS.map(tg => `<button type="button" class="tag-pill ${selTags.has(tg) ? "selected" : ""}" data-tag="${esc(tg)}" onclick="this.classList.toggle('selected')">${esc(tg)}</button>`).join("")}
         </div>
       </div>
+      <div class="field">
+        <label>Заметка (необязательно)</label>
+        <input id="s-note" value="${esc(existing?.note || "")}" placeholder="Самочувствие, сны, пробуждения..." />
+      </div>
       <button class="btn btn-primary" style="width:100%;">${existing ? "Сохранить изменения" : "Сохранить сон"}</button>
     </form>
   `);
@@ -130,6 +135,7 @@ export function saveSleep(e, editId = "") {
     waketime: document.getElementById("s-wake").value,
     quality: tempSleepQuality,
     tags,
+    note: (document.getElementById("s-note")?.value || "").trim(),
     updatedAt: Date.now()
   };
   // Tombstone duplicate logs on the target date (excluding the record being edited)
@@ -152,4 +158,39 @@ export function deleteSleep(id) {
     type: "info",
     undo: () => restoreUndoSnapshot(snap)
   });
+}
+
+export function openSleepGoalModal() {
+  const curHours = (getSleepTargetMin() / 60).toFixed(1).replace(/\.0$/, "");
+  const presets = [6.5, 7, 7.5, 8, 8.5];
+  openModal(`
+    <div class="modal-header">
+      <h3 class="modal-title">🎯 Цель сна (норма за ночь)</h3>
+      <button class="modal-close" onclick="closeModal()" aria-label="Закрыть">×</button>
+    </div>
+    <form onsubmit="saveSleepGoal(event)">
+      <div class="field">
+        <label>Целевая длительность (часов, от 4 до 12)</label>
+        <input id="sg-hours" type="number" step="0.5" min="4" max="12" required value="${curHours}" />
+        <div class="chip-row">
+          ${presets.map(p => `<button type="button" class="cat-chip" onclick="document.getElementById('sg-hours').value='${p}'">${p}ч</button>`).join("")}
+        </div>
+      </div>
+      <button class="btn btn-primary" style="width:100%;">Сохранить цель</button>
+    </form>
+  `);
+}
+
+export function saveSleepGoal(e) {
+  e.preventDefault();
+  const hrs = Number((document.getElementById("sg-hours")?.value || "").replace(",", "."));
+  if (isNaN(hrs) || hrs < 4 || hrs > 12) {
+    showToast("Введите значение от 4 до 12 часов.", { type: "error" });
+    return;
+  }
+  store.state.settings.targetSleepMin = Math.round(hrs * 60);
+  store.state.settingsUpdatedAt = Date.now();
+  closeModal();
+  saveState();
+  showToast(`Цель сна установлена: ${hrs} ч`, { type: "success", duration: 2800 });
 }

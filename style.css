@@ -792,4 +792,87 @@ label { display: block; font-size: 12px; color: var(--text-muted); margin-bottom
   line-height: 1.35;
 }
 
+/* --- Stage 5: 7-day Strip, Goal Hints & Backup Diagnostics --- */
+.week-strip {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 6px;
+}
+.week-day-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 7px 2px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--text);
+  cursor: pointer;
+  min-width: 0;
+  transition: border-color 0.15s, background 0.15s;
+}
+.week-day-btn:hover {
+  border-color: var(--accent);
+  background: var(--bg-hover);
+}
+.week-day-btn.today {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+.week-dow {
+  font-size: 10px;
+  color: var(--text-muted);
+  font-weight: 600;
+}
+.week-num {
+  font-size: 12px;
+  font-weight: 700;
+}
+.week-mood {
+  font-size: 14px;
+  line-height: 1.2;
+  min-height: 17px;
+}
+.week-dots {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  min-height: 7px;
+}
+.w-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  display: inline-block;
+}
+.dot-green { background: var(--green); }
+.dot-amber { background: var(--amber); }
+.dot-cyan { background: var(--cyan); }
+.dot-accent { background: var(--accent); }
+
+.backup-stats {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 12px;
+  margin-bottom: 12px;
+  font-size: 12.5px;
+}
+.goal-hint {
+  font-size: 12px;
+  margin-top: 4px;
+  color: var(--text-muted);
+}
+.goal-hint.done { color: var(--green); font-weight: 600; }
+.goal-hint.overdue { color: var(--red); font-weight: 600; }
+.goal-hint.today { color: var(--amber); font-weight: 600; }
+
+@media (max-width: 480px) {
+  .week-strip { gap: 4px; }
+  .week-day-btn { padding: 6px 1px; }
+  .week-mood { font-size: 13px; }
+}
+
 

@@ -210,9 +210,12 @@ export function deleteAccount(id) {
 }
 
 // --- Transactions ---
-export function openTxModal(editId = null) {
+export function openTxModal(editId = null, copyFromId = null) {
   const state = store.state;
-  const tx = editId ? state.transactions.find(t => t.id === editId) : null;
+  const editTx = editId ? state.transactions.find(t => t.id === editId) : null;
+  const copyTx = !editTx && copyFromId ? state.transactions.find(t => t.id === copyFromId) : null;
+  const tx = editTx || copyTx;
+  const isEdit = Boolean(editTx);
   const activeAccs = getOrderedAccounts();
   if (!tx && !activeAccs.length) {
     showToast("Нет активных счетов. Создайте счёт или верните существующий из архива.", { type: "error" });
@@ -238,13 +241,14 @@ export function openTxModal(editId = null) {
   const selCur = tx ? tx.currency : defAcc.currency;
   const selType = tx ? tx.type : "expense";
   const isTransfer = selType === "transfer";
+  const dateVal = isEdit ? tx.date : todayISO();
 
   openModal(`
     <div class="modal-header">
-      <h3 class="modal-title">${tx ? "Редактировать операцию" : "Новая операция"}</h3>
+      <h3 class="modal-title">${isEdit ? "Редактировать операцию" : copyTx ? "Дублировать операцию" : "Новая операция"}</h3>
       <button class="modal-close" onclick="closeModal()" aria-label="Закрыть">×</button>
     </div>
-    <form onsubmit="saveTx(event, '${editId || ""}')">
+    <form onsubmit="saveTx(event, '${isEdit ? editId : ""}')">
       <div class="form-row">
         <div class="field">
           <label>Тип</label>
@@ -254,7 +258,7 @@ export function openTxModal(editId = null) {
             <option value="transfer" ${isTransfer ? "selected" : ""}>Перевод между счетами</option>
           </select>
         </div>
-        <div class="field"><label>Дата</label><input id="tx-date" type="date" value="${tx?.date || todayISO()}" required /></div>
+        <div class="field"><label>Дата</label><input id="tx-date" type="date" value="${dateVal}" required /></div>
       </div>
       <div class="field">
         <label>Счёт</label>
@@ -298,10 +302,15 @@ export function openTxModal(editId = null) {
         </div>
         <div class="field"><label>Комментарий</label><input id="tx-note" value="${esc(tx?.note || "")}" placeholder="Необязательно" /></div>
       </div>
-      <button class="btn btn-primary" style="width:100%;">${tx ? "Сохранить изменения" : "Добавить операцию"}</button>
+      <button class="btn btn-primary" style="width:100%;">${isEdit ? "Сохранить изменения" : "Добавить операцию"}</button>
+      ${isEdit ? `<button type="button" class="btn" style="width:100%;margin-top:8px;" onclick="duplicateTx('${editId}')">📋 Дублировать на сегодня</button>` : ""}
     </form>
   `);
   updateTxConversion(tx);
+}
+
+export function duplicateTx(id) {
+  openTxModal(null, id);
 }
 
 export function onTxTypeChange() {
@@ -914,6 +923,164 @@ export function deleteRecurring(id) {
   saveState();
   showToast(`Регулярный платёж «${r.name}» удалён`, {
     type: "info",
+    undo: () => restoreUndoSnapshot(snap)
+  });
+}
+
+export function runDueRecurring() {
+  const state = store.state;
+  const todayDay = new Date().getDate();
+  const due = (state.recurring || []).filter(r =>
+    !isRecurringPaidThisMonth(r) &&
+    Number(r.dayOfMonth) <= todayDay &&
+    state.accounts.some(a => a.id === r.accountId)
+  );
+  if (!due.length) {
+    showToast("Нет просроченных или сегодняшних платежей", { type: "info", duration: 2800 });
+    return;
+  }
+  const snap = captureSnapshot();
+  const createdIds = [];
+  const now = Date.now();
+  const curMonth = todayISO().slice(0, 7);
+  due.forEach((r, idx) => {
+    const acc = state.accounts.find(a => a.id === r.accountId);
+    if (!acc) return;
+    const txId = uid();
+    const amt = roundMoney(r.amount);
+    const accAmt = roundMoney(convertAmount(amt, r.currency, acc.currency));
+    if (r.type === "income") acc.balance = roundMoney(Number(acc.balance) + accAmt);
+    else acc.balance = roundMoney(Number(acc.balance) - accAmt);
+    delete acc._demo;
+    acc.updatedAt = now + idx;
+    r.lastPaidMonth = curMonth;
+    delete r._demo;
+    r.updatedAt = now + idx;
+    state.transactions.push({
+      id: txId, date: todayISO(), type: r.type, accountId: acc.id,
+      amount: amt, currency: r.currency, accountAmount: accAmt,
+      category: r.category, note: r.name, recurringId: r.id,
+      createdAt: now + idx, updatedAt: now + idx
+    });
+    createdIds.push(txId);
+  });
+  saveState();
+  showToast(`Проведено платежей: ${createdIds.length}`, {
+    type: "success",
+    undo: () => restoreUndoSnapshot(snap, createdIds)
+  });
+}
+
+// --- Category Manager (rename / merge with Undo) ---
+export function openCategoryManagerModal() {
+  const state = store.state;
+  const counts = new Map();
+  const addCat = (c) => {
+    const clean = (c || "").trim();
+    if (!clean) return;
+    counts.set(clean, (counts.get(clean) || 0) + 1);
+  };
+  (state.transactions || []).forEach(tx => { if (tx.type !== "transfer") addCat(tx.category); });
+  (state.budgets || []).forEach(b => addCat(b.category));
+  (state.recurring || []).forEach(r => addCat(r.category));
+  (state.quickExpenses || []).forEach(qe => addCat(qe.category));
+  const entries = [...counts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], "ru"));
+
+  openModal(`
+    <div class="modal-header">
+      <h3 class="modal-title">🏷️ Управление категориями</h3>
+      <button class="modal-close" onclick="closeModal()" aria-label="Закрыть">×</button>
+    </div>
+    ${entries.length ? `
+      <p style="margin-top:0;color:var(--text-muted);font-size:13px;">
+        Переименуйте категорию или введите уже существующее название, чтобы объединить их в операциях, лимитах, регулярных платежах и быстрых тратах.
+      </p>
+      <form onsubmit="renameCategory(event)">
+        <div class="field">
+          <label>Исходная категория</label>
+          <select id="cat-from">
+            ${entries.map(([name, cnt]) => `<option value="${esc(name)}">${esc(name)} (${cnt})</option>`).join("")}
+          </select>
+        </div>
+        <div class="field">
+          <label>Новое название (или существующее для слияния)</label>
+          <input id="cat-to" required placeholder="Новое или существующее название..." />
+        </div>
+        <button class="btn btn-primary" style="width:100%;">Переименовать / объединить</button>
+      </form>
+    ` : `<div class="empty-state">Категорий пока нет</div>`}
+  `);
+}
+
+export function renameCategory(e) {
+  e.preventDefault();
+  const from = document.getElementById("cat-from")?.value || "";
+  const to = (document.getElementById("cat-to")?.value || "").trim();
+  if (!from || !to) {
+    showToast("Укажите исходное и новое название категории.", { type: "error" });
+    return;
+  }
+  const fromLow = from.toLowerCase();
+  const toLow = to.toLowerCase();
+  if (fromLow === toLow) {
+    showToast("Новое название совпадает с исходным.", { type: "error" });
+    return;
+  }
+
+  const state = store.state;
+  const base = state.settings.baseCurrency;
+  const snap = captureSnapshot();
+  const now = Date.now();
+  let changed = 0;
+
+  (state.transactions || []).forEach(tx => {
+    if (tx.type !== "transfer" && (tx.category || "").trim().toLowerCase() === fromLow) {
+      tx.category = to;
+      delete tx._demo;
+      tx.updatedAt = now;
+      changed++;
+    }
+  });
+  (state.recurring || []).forEach(r => {
+    if ((r.category || "").trim().toLowerCase() === fromLow) {
+      r.category = to;
+      delete r._demo;
+      r.updatedAt = now;
+      changed++;
+    }
+  });
+  (state.quickExpenses || []).forEach(qe => {
+    if ((qe.category || "").trim().toLowerCase() === fromLow) {
+      qe.category = to;
+      delete qe._demo;
+      qe.updatedAt = now;
+      changed++;
+    }
+  });
+
+  if (Array.isArray(state.budgets)) {
+    const bFrom = state.budgets.find(b => (b.category || "").trim().toLowerCase() === fromLow);
+    const bTo = state.budgets.find(b => (b.category || "").trim().toLowerCase() === toLow);
+    if (bFrom && bTo) {
+      const addAmt = convertAmount(bFrom.limit, bFrom.currency || base, bTo.currency || base);
+      bTo.limit = roundMoney(Number(bTo.limit || 0) + addAmt);
+      delete bTo._demo;
+      bTo.updatedAt = now;
+      markDeleted(bFrom.id);
+      state.budgets = state.budgets.filter(b => b.id !== bFrom.id);
+      changed++;
+    } else if (bFrom) {
+      bFrom.category = to;
+      delete bFrom._demo;
+      bFrom.updatedAt = now;
+      changed++;
+    }
+  }
+
+  closeModal();
+  saveState();
+  showToast(`Категория «${from}» → «${to}» (обновлено: ${changed})`, {
+    type: "success",
     undo: () => restoreUndoSnapshot(snap)
   });
 }
