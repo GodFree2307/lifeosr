@@ -46,6 +46,7 @@ export function setAnalyticsMonth(m) {
 
 export function setHistoryFilter(key, val) {
   store.historyFilter[key] = val;
+  store.historyLimit = 50;
   if (key === "query") {
     const container = document.getElementById("history-results");
     const countEl = document.getElementById("history-count");
@@ -57,6 +58,38 @@ export function setHistoryFilter(key, val) {
     }
   }
   renderFn();
+}
+
+export function resetHistoryFilters() {
+  store.historyFilter = { month: "all", type: "all", accountId: "all", category: "all", dateFrom: "", dateTo: "", query: "" };
+  store.historyLimit = 50;
+  renderFn();
+}
+
+export function showMoreHistory() {
+  store.historyLimit = (Number(store.historyLimit) || 50) + 50;
+  renderFn();
+}
+
+export function showAllHistory() {
+  store.historyLimit = Math.max((store.state.transactions || []).length, 10000);
+  renderFn();
+}
+
+export function openHistoryForCategory(cat, month) {
+  store.financeTab = "history";
+  store.historyFilter = {
+    month: month || "all",
+    type: "expense",
+    accountId: "all",
+    category: cat || "all",
+    dateFrom: "",
+    dateTo: "",
+    query: ""
+  };
+  store.historyLimit = 50;
+  renderFn();
+  window.scrollTo({ top: 0, behavior: "smooth" });
 }
 
 export function changeBaseCurrency(c) {
@@ -1040,44 +1073,65 @@ export function deleteDebt(id) {
 }
 
 // --- Quick Expenses ---
-export function openQuickExpenseModal() {
+export function openQuickExpenseModal(editId = null) {
+  const qe = editId ? (store.state.quickExpenses || []).find(x => x.id === editId) : null;
+  const activeAccs = getOrderedAccounts();
+  const accOptions = [...activeAccs];
+  if (qe && qe.accountId && !accOptions.some(a => a.id === qe.accountId)) {
+    const oldAcc = store.state.accounts.find(a => a.id === qe.accountId);
+    if (oldAcc) accOptions.push(oldAcc);
+  }
+  const selAccId = qe?.accountId || "";
+
   openModal(`
     <div class="modal-header">
-      <h3 class="modal-title">⚡ Новый шаблон быстрой траты</h3>
+      <h3 class="modal-title">${qe ? "Редактировать быструю трату" : "⚡ Новый шаблон быстрой траты"}</h3>
       <button class="modal-close" onclick="closeModal()" aria-label="Закрыть">×</button>
     </div>
-    <form onsubmit="saveQuickExpense(event)">
+    <form onsubmit="saveQuickExpense(event, '${editId || ""}')">
       <div class="form-row">
-        <div class="field"><label>Название</label><input id="qe-name" required placeholder="Кофе, Проезд, Обед..." /></div>
-        <div class="field"><label>Эмодзи</label><input id="qe-emoji" value="☕" /></div>
+        <div class="field"><label>Название</label><input id="qe-name" required value="${esc(qe?.name || "")}" placeholder="Кофе, Проезд, Обед..." /></div>
+        <div class="field"><label>Эмодзи</label><input id="qe-emoji" value="${esc(qe?.emoji || "☕")}" /></div>
       </div>
       <div class="form-row">
-        <div class="field"><label>Сумма</label><input id="qe-amt" type="number" step="0.01" min="0.01" required placeholder="250" /></div>
+        <div class="field"><label>Сумма</label><input id="qe-amt" type="number" step="0.01" min="0.01" required value="${qe?.amount ?? ""}" placeholder="250" /></div>
         <div class="field">
           <label>Валюта</label>
-          <select id="qe-cur">${Object.keys(CURRENCIES).map(c => `<option value="${c}" ${c === store.state.settings.baseCurrency ? "selected" : ""}>${c} (${CURRENCIES[c].symbol})</option>`).join("")}</select>
+          <select id="qe-cur">${Object.keys(CURRENCIES).map(c => `<option value="${c}" ${(qe?.currency || store.state.settings.baseCurrency) === c ? "selected" : ""}>${c} (${CURRENCIES[c].symbol})</option>`).join("")}</select>
         </div>
       </div>
-      <div class="field"><label>Категория</label><input id="qe-cat" value="Кафе" placeholder="Кафе, Транспорт..." /></div>
-      <button class="btn btn-primary" style="width:100%;">Сохранить шаблон</button>
+      <div class="form-row">
+        <div class="field"><label>Категория</label><input id="qe-cat" value="${esc(qe?.category || "Кафе")}" placeholder="Кафе, Транспорт..." /></div>
+        <div class="field">
+          <label>Счёт списания</label>
+          <select id="qe-acc">
+            <option value="" ${!selAccId ? "selected" : ""}>Основной счёт (авто)</option>
+            ${accOptions.map(a => `<option value="${a.id}" ${a.id === selAccId ? "selected" : ""}>${esc(a.name)} (${a.currency})${a.archived ? " (архив)" : ""}</option>`).join("")}
+          </select>
+        </div>
+      </div>
+      <button class="btn btn-primary" style="width:100%;">${qe ? "Сохранить изменения" : "Сохранить шаблон"}</button>
     </form>
   `);
 }
 
-export function saveQuickExpense(e) {
+export function saveQuickExpense(e, editId = "") {
   e.preventDefault();
   if (!Array.isArray(store.state.quickExpenses)) store.state.quickExpenses = [];
   const amt = roundMoney(document.getElementById("qe-amt").value);
   if (!(amt > 0)) return showToast("Введите сумму больше 0.", { type: "error" });
-  store.state.quickExpenses.push({
-    id: uid(),
+  const obj = {
+    id: editId || uid(),
     name: document.getElementById("qe-name").value.trim(),
     emoji: document.getElementById("qe-emoji").value.trim() || "⚡",
     amount: amt,
     currency: document.getElementById("qe-cur").value,
     category: document.getElementById("qe-cat").value.trim() || "Расход",
+    accountId: document.getElementById("qe-acc")?.value || "",
     updatedAt: Date.now()
-  });
+  };
+  if (editId) store.state.quickExpenses = store.state.quickExpenses.map(x => x.id === editId ? obj : x);
+  else store.state.quickExpenses.push(obj);
   closeModal();
   saveState();
 }
@@ -1086,8 +1140,9 @@ export function runQuickExpense(id) {
   const state = store.state;
   const qe = (state.quickExpenses || []).find(x => x.id === id);
   if (!qe) return;
+  const boundAcc = qe.accountId ? state.accounts.find(a => a.id === qe.accountId) : null;
   const defAccId = getDefaultAccountId();
-  const acc = state.accounts.find(a => a.id === defAccId);
+  const acc = boundAcc || state.accounts.find(a => a.id === defAccId);
   if (!acc) return showToast("Сначала создайте активный счёт.", { type: "error" });
   const snap = captureSnapshot();
   const txId = uid();

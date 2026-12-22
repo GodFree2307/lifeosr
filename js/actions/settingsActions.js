@@ -2,7 +2,7 @@
 // ДЕЙСТВИЯ: ИНСАЙТЫ, ВНЕШНИЙ ВИД, УВЕДОМЛЕНИЯ, БЭКАП И СБРОС
 // =========================================================================
 import { ACCENT_KEY, ACCENT_PRESETS, DATA_COLLECTIONS } from "../constants.js";
-import { todayISO } from "../utils.js";
+import { todayISO, dateToLocalISO, calcSleepDurationMin, fmtDuration } from "../utils.js";
 import {
   store,
   createEmptyState,
@@ -13,7 +13,7 @@ import {
   captureSnapshot,
   restoreUndoSnapshot
 } from "../state.js";
-import { getUpcomingAlerts } from "../selectors.js";
+import { getUpcomingAlerts, convertAmount, fmtMoney, isHabitScheduled, isHabitDone } from "../selectors.js";
 import {
   openModal,
   closeModal,
@@ -35,6 +35,90 @@ export function setInsightsMonth(m) {
 export function setInsightsScope(sc) {
   store.insightsScope = sc;
   renderFn();
+}
+
+export function buildMonthlyReviewText(month = store.insightsMonth) {
+  const m = /^\d{4}-\d{2}$/.test(month || "") ? month : todayISO().slice(0, 7);
+  const state = store.state;
+  const base = state.settings.baseCurrency;
+
+  const mTx = (state.transactions || []).filter(tx => tx.date.startsWith(m));
+  const mInc = mTx.filter(tx => tx.type === "income").reduce((s, tx) => s + convertAmount(tx.amount, tx.currency, base), 0);
+  const mExp = mTx.filter(tx => tx.type === "expense").reduce((s, tx) => s + convertAmount(tx.amount, tx.currency, base), 0);
+  const mSav = mInc - mExp;
+  const savRate = mInc > 0 ? Math.round((mSav / mInc) * 100) : 0;
+
+  const [yr, mo] = m.split("-").map(Number);
+  const daysInMonth = new Date(yr, mo, 0).getDate();
+  const tIso = todayISO();
+  let totalSched = 0, totalDone = 0;
+  for (let d = 1; d <= daysInMonth; d++) {
+    const iso = `${m}-${String(d).padStart(2, "0")}`;
+    if (iso > tIso) break;
+    const sched = (state.habits || []).filter(h => {
+      const createdISO = h.createdAt ? dateToLocalISO(h.createdAt) : "";
+      if (createdISO && iso < createdISO && !(h.logs && h.logs[iso])) return false;
+      return isHabitScheduled(h, iso);
+    });
+    totalSched += sched.length;
+    totalDone += sched.filter(h => isHabitDone(h, iso)).length;
+  }
+  const habitPct = totalSched > 0 ? Math.round((totalDone / totalSched) * 100) : 0;
+
+  const mSleep = (state.sleepLogs || []).filter(s => s.date.startsWith(m));
+  const avgSleepMin = mSleep.length ? mSleep.reduce((s, l) => s + calcSleepDurationMin(l.bedtime, l.waketime), 0) / mSleep.length : 0;
+  const mSleepRated = mSleep.filter(l => l.quality);
+  const avgSleepQ = mSleepRated.length ? (mSleepRated.reduce((s, l) => s + Number(l.quality), 0) / mSleepRated.length).toFixed(1) : null;
+
+  const mWorkouts = (state.workouts || []).filter(w => w.date.startsWith(m));
+  const mMetrics = (state.bodyMetrics || []).filter(bm => bm.date.startsWith(m)).sort((a, b) => a.date.localeCompare(b.date));
+  const weightDelta = mMetrics.length >= 2 ? (Number(mMetrics[mMetrics.length - 1].weight) - Number(mMetrics[0].weight)).toFixed(1) : null;
+
+  const mCheckins = Object.entries(state.dailyCheckins || {})
+    .filter(([d, c]) => d.startsWith(m) && c && c.rating > 0)
+    .sort((a, b) => b[1].rating - a[1].rating || b[0].localeCompare(a[0]));
+  const avgRating = mCheckins.length
+    ? (mCheckins.reduce((s, [_, c]) => s + Number(c.rating), 0) / mCheckins.length).toFixed(2) : null;
+  const bestDay = mCheckins.length ? mCheckins[0] : null;
+
+  const lines = [
+    `LifeOS — Итоги месяца (${m})`,
+    `Финансы: ${mSav >= 0 ? "+" : "−"}${fmtMoney(Math.abs(mSav), base)} (Доходы: ${fmtMoney(mInc, base)}, Расходы: ${fmtMoney(mExp, base)}${mInc > 0 ? `, сбережения: ${savRate}%` : ""})`,
+    `Привычки: ${habitPct}% (${totalDone}/${totalSched})`,
+    `Сон: ${mSleep.length ? fmtDuration(avgSleepMin) : "—"} (ночей: ${mSleep.length}${avgSleepQ ? `, качество: ${avgSleepQ}/5` : ""})`,
+    `Спорт: ${mWorkouts.length} тренировок${weightDelta !== null ? `, вес: ${Number(weightDelta) > 0 ? "+" : ""}${weightDelta} кг` : ""}`,
+    `Настроение: ${avgRating ? `${avgRating}/5` : "—"} (оценённых дней: ${mCheckins.length})`
+  ];
+  if (bestDay) {
+    lines.push(`Лучший день: ${bestDay[0]} (${bestDay[1].rating}/5)${bestDay[1].note ? ` — «${bestDay[1].note}»` : ""}`);
+  }
+  return lines.join("\n");
+}
+
+export async function copyMonthlyReview() {
+  const text = buildMonthlyReviewText(store.insightsMonth);
+  try {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      await navigator.clipboard.writeText(text);
+    } else {
+      throw new Error("Clipboard API unavailable");
+    }
+    showToast("Итоги месяца скопированы", { type: "success", duration: 2800 });
+  } catch {
+    try {
+      const ta = document.createElement("textarea");
+      ta.value = text;
+      ta.style.cssText = "position:fixed;left:-9999px;top:0;opacity:0;";
+      document.body.appendChild(ta);
+      ta.select();
+      const ok = document.execCommand("copy");
+      ta.remove();
+      if (!ok) throw new Error("execCommand failed");
+      showToast("Итоги месяца скопированы", { type: "success", duration: 2800 });
+    } catch {
+      showToast("Не удалось скопировать итоги месяца", { type: "error" });
+    }
+  }
 }
 
 // --- Appearance & Accent Color ---

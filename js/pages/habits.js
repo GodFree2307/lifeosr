@@ -4,12 +4,14 @@
 import { DAY_RATINGS } from "../constants.js";
 import { esc, todayISO, offsetISO } from "../utils.js";
 import { store } from "../state.js";
-import { isHabitScheduled, isHabitDone, getHabitStreak } from "../selectors.js";
+import { isHabitScheduled, isHabitDone, getHabitStreak, getHabitBestStreak, getHabit30dRate } from "../selectors.js";
 
 export function renderHabitRow(h, iso, isOffDay = false) {
   const val = (h.logs && h.logs[iso]) || 0;
   const done = isHabitDone(h, iso);
   const streak = getHabitStreak(h);
+  const best = getHabitBestStreak(h);
+  const rate30 = getHabit30dRate(h);
   const schedLabel = h.scheduleType === "cycle"
     ? `Цикл ${h.cycleOn}/${h.cycleOff}`
     : (h.days && h.days.length === 7 ? "Каждый день" : "По дням недели");
@@ -23,6 +25,7 @@ export function renderHabitRow(h, iso, isOffDay = false) {
           ${val} / ${h.target} ${esc(h.unit || "")}
         </span>
         <button class="counter-btn" onclick="stepHabit('${h.id}','${iso}',1)" aria-label="Увеличить">+</button>
+        <button class="btn btn-xs ${done ? "btn-green" : ""}" onclick="completeHabitCounter('${h.id}','${iso}')" title="${done ? "Сбросить до 0" : "Выполнить дневную цель"}" aria-label="Заполнить цель">${done ? "✓" : "⚡"}</button>
       </div>
     `;
   } else {
@@ -35,7 +38,7 @@ export function renderHabitRow(h, iso, isOffDay = false) {
         <span style="font-size:20px;flex-shrink:0;">${esc(h.emoji || "⚡")}</span>
         <div style="min-width:0;flex:1;">
           <div style="font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(h.name)}</div>
-          <div class="text-muted" style="font-size:12px;">${schedLabel} • 🔥 Серия: <b>${streak}</b></div>
+          <div class="text-muted" style="font-size:12px;">${schedLabel} • 🔥 <b>${streak}</b>${best > streak ? ` (рекорд ${best})` : ""} • ${rate30.pct}% за 30д</div>
           ${isOffDay ? `<div class="habit-off-note">Выходной по графику • можно отметить дополнительно</div>` : ""}
         </div>
       </div>

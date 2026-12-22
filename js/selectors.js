@@ -2,7 +2,7 @@
 // СЕЛЕКТОРЫ И ПРОИЗВОДНЫЕ РАСЧЁТЫ
 // =========================================================================
 import { CURRENCIES, DEFAULT_CATEGORIES } from "./constants.js";
-import { todayISO, diffDaysISO } from "./utils.js";
+import { todayISO, offsetISO, diffDaysISO, dateToLocalISO } from "./utils.js";
 import { store } from "./state.js";
 
 export function convertAmount(amount, fromCur, toCur) {
@@ -152,6 +152,46 @@ export function getHabitStreak(habit) {
     }
   }
   return streak;
+}
+
+export function getHabitBestStreak(habit) {
+  const t = todayISO();
+  const doneDates = Object.keys(habit.logs || {})
+    .filter(k => /^\d{4}-\d{2}-\d{2}$/.test(k) && k <= t && isHabitDone(habit, k))
+    .sort();
+  if (!doneDates.length) return 0;
+
+  const minBound = offsetISO(-1095, t);
+  let startIso = doneDates[0] < minBound ? minBound : doneDates[0];
+  let best = 0;
+  let cur = 0;
+  const totalDays = Math.min(1095, Math.max(0, diffDaysISO(t, startIso)));
+
+  for (let i = 0; i <= totalDays; i++) {
+    const iso = offsetISO(i, startIso);
+    if (isHabitDone(habit, iso)) {
+      cur++;
+      if (cur > best) best = cur;
+    } else if (isHabitScheduled(habit, iso)) {
+      cur = 0;
+    }
+  }
+  return Math.max(best, getHabitStreak(habit));
+}
+
+export function getHabit30dRate(habit) {
+  const createdISO = habit.createdAt ? dateToLocalISO(habit.createdAt) : "";
+  let scheduled = 0;
+  let done = 0;
+  for (let i = 0; i < 30; i++) {
+    const iso = offsetISO(-i);
+    if (createdISO && iso < createdISO && !(habit.logs && habit.logs[iso])) continue;
+    if (isHabitScheduled(habit, iso)) {
+      scheduled++;
+      if (isHabitDone(habit, iso)) done++;
+    }
+  }
+  return { done, scheduled, pct: scheduled ? Math.round((done / scheduled) * 100) : 0 };
 }
 
 export function getTotalsInBase() {

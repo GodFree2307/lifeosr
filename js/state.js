@@ -349,6 +349,7 @@ export const store = {
   insightsMonth: todayISO().slice(0, 7),
   insightsScope: "all", // all | month
   showArchivedAccounts: false,
+  historyLimit: 50,
   historyFilter: { month: "all", type: "all", accountId: "all", category: "all", dateFrom: "", dateTo: "", query: "" },
   isApplyingRemote: false
 };

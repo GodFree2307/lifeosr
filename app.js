@@ -48,12 +48,55 @@ import * as habitsActions from "./js/actions/habitsActions.js";
 import * as workoutsActions from "./js/actions/workoutsActions.js";
 import * as sleepActions from "./js/actions/sleepActions.js";
 import * as settingsActions from "./js/actions/settingsActions.js";
+import * as searchActions from "./js/actions/searchActions.js";
 
 // --- Offline Service Worker ---
 if ("serviceWorker" in navigator && window.location.protocol.startsWith("http")) {
   window.addEventListener("load", () => {
     navigator.serviceWorker.register("./sw.js").catch(err => console.warn("SW register skipped:", err));
   });
+}
+
+const VALID_PAGES = new Set(["dashboard", "finance", "habits", "workouts", "sleep", "insights"]);
+const VALID_FINANCE_TABS = new Set(["overview", "history", "analytics", "goals", "recurring", "debts"]);
+
+// --- URL Hash Routing ---
+function getCurrentRouteHash() {
+  if (store.currentPage === "finance") {
+    return `#finance/${store.financeTab || "overview"}`;
+  }
+  return `#${store.currentPage || "dashboard"}`;
+}
+
+function syncUrlHash(replace = false) {
+  const target = getCurrentRouteHash();
+  if (window.location.hash === target) return;
+  if (replace && window.history && window.history.replaceState) {
+    window.history.replaceState(null, "", target);
+  } else if (window.history && window.history.pushState) {
+    window.history.pushState(null, "", target);
+  } else {
+    window.location.hash = target;
+  }
+}
+
+function updateActiveNavButtons() {
+  document.querySelectorAll(".nav-btn, .mobile-nav-btn").forEach(b => {
+    b.classList.toggle("active", b.dataset.page === store.currentPage);
+  });
+}
+
+function applyHashRoute() {
+  const raw = (window.location.hash || "").replace(/^#\/?/, "").trim().toLowerCase();
+  if (!raw) return false;
+  const [page, tab] = raw.split("/");
+  if (!VALID_PAGES.has(page)) return false;
+  store.currentPage = page;
+  if (page === "finance" && tab && VALID_FINANCE_TABS.has(tab)) {
+    store.financeTab = tab;
+  }
+  updateActiveNavButtons();
+  return true;
 }
 
 // --- Core Render & Navigation ---
@@ -68,13 +111,26 @@ function render() {
   else if (store.currentPage === "insights") main.innerHTML = renderInsights();
 }
 
-function goPage(page) {
+function goPage(page, pushHash = true) {
+  if (!VALID_PAGES.has(page)) return;
   habitsActions.flushUnsavedDayNote();
   hideSleepTip();
   store.currentPage = page;
-  document.querySelectorAll(".nav-btn, .mobile-nav-btn").forEach(b => b.classList.toggle("active", b.dataset.page === page));
+  updateActiveNavButtons();
+  if (pushHash) syncUrlHash(false);
   render();
   window.scrollTo({ top: 0, behavior: "smooth" });
+}
+
+function setFinanceTabAndHash(t) {
+  if (!VALID_FINANCE_TABS.has(t)) return;
+  financeActions.setFinanceTab(t);
+  syncUrlHash(false);
+}
+
+function openHistoryForCategoryAndHash(cat, month) {
+  financeActions.openHistoryForCategory(cat, month);
+  syncUrlHash(false);
 }
 
 // --- Register cross-module hooks (keeps import graph acyclic) ---
@@ -87,6 +143,11 @@ habitsActions.registerHabitsRender(render);
 workoutsActions.registerWorkoutsRender(render);
 sleepActions.registerSleepRender(render);
 settingsActions.registerSettingsRender(render);
+searchActions.registerSearchNav({
+  goPage,
+  setFinanceTab: setFinanceTabAndHash,
+  setHabitDate: habitsActions.setHabitDate
+});
 
 // --- Bind inline DOM handlers on window ---
 Object.assign(window, {
@@ -98,6 +159,11 @@ Object.assign(window, {
   togglePrivacy,
   showSleepTip,
   hideSleepTip,
+
+  // Global Search
+  openSearchModal: searchActions.openSearchModal,
+  onSearchInput: searchActions.onSearchInput,
+  searchJump: searchActions.searchJump,
 
   // Sync & Auth
   openSyncModal,
@@ -115,9 +181,13 @@ Object.assign(window, {
   initFirebaseSync: initSync,
 
   // Finance
-  setFinanceTab: financeActions.setFinanceTab,
+  setFinanceTab: setFinanceTabAndHash,
   setAnalyticsMonth: financeActions.setAnalyticsMonth,
   setHistoryFilter: financeActions.setHistoryFilter,
+  resetHistoryFilters: financeActions.resetHistoryFilters,
+  showMoreHistory: financeActions.showMoreHistory,
+  showAllHistory: financeActions.showAllHistory,
+  openHistoryForCategory: openHistoryForCategoryAndHash,
   changeBaseCurrency: financeActions.changeBaseCurrency,
   toggleArchivedAccounts: financeActions.toggleArchivedAccounts,
   toggleArchiveAccount: financeActions.toggleArchiveAccount,
@@ -163,6 +233,7 @@ Object.assign(window, {
   shiftHabitDate: habitsActions.shiftHabitDate,
   toggleHabit: habitsActions.toggleHabit,
   stepHabit: habitsActions.stepHabit,
+  completeHabitCounter: habitsActions.completeHabitCounter,
   deleteHabit: habitsActions.deleteHabit,
   setHabitChartDays: habitsActions.setHabitChartDays,
   setDayRating: habitsActions.setDayRating,
@@ -172,6 +243,9 @@ Object.assign(window, {
   saveHabit: habitsActions.saveHabit,
   addTask: habitsActions.addTask,
   toggleTask: habitsActions.toggleTask,
+  toggleTaskPriority: habitsActions.toggleTaskPriority,
+  openTaskEditModal: habitsActions.openTaskEditModal,
+  saveTaskEdit: habitsActions.saveTaskEdit,
   deleteTask: habitsActions.deleteTask,
   clearDoneTasks: habitsActions.clearDoneTasks,
 
@@ -186,6 +260,8 @@ Object.assign(window, {
   addExRow: workoutsActions.addExRow,
   openWorkoutModal: workoutsActions.openWorkoutModal,
   saveWorkout: workoutsActions.saveWorkout,
+  duplicateWorkout: workoutsActions.duplicateWorkout,
+  saveWorkoutAsTemplate: workoutsActions.saveWorkoutAsTemplate,
   deleteWorkout: workoutsActions.deleteWorkout,
   openTemplateModal: workoutsActions.openTemplateModal,
   saveTemplate: workoutsActions.saveTemplate,
@@ -210,6 +286,7 @@ Object.assign(window, {
   // Settings, Insights, Backup & Notifications
   setInsightsMonth: settingsActions.setInsightsMonth,
   setInsightsScope: settingsActions.setInsightsScope,
+  copyMonthlyReview: settingsActions.copyMonthlyReview,
   openAppearanceModal: settingsActions.openAppearanceModal,
   setAccentColor: settingsActions.setAccentColor,
   requestNotifPermission: settingsActions.requestNotifPermission,
@@ -226,6 +303,15 @@ Object.assign(window, {
 document.querySelectorAll(".nav-btn, .mobile-nav-btn").forEach(b => {
   b.addEventListener("click", () => goPage(b.dataset.page));
 });
+const onBrowserRouteChange = () => {
+  if (applyHashRoute()) {
+    habitsActions.flushUnsavedDayNote();
+    hideSleepTip();
+    render();
+  }
+};
+window.addEventListener("hashchange", onBrowserRouteChange);
+window.addEventListener("popstate", onBrowserRouteChange);
 
 // --- Restore saved theme, accent, privacy ---
 const savedTheme = localStorage.getItem(THEME_KEY);
@@ -239,6 +325,11 @@ updatePrivacyUI();
 
 // --- Global keyboard, tooltip dismiss & midnight rollover ---
 document.addEventListener("keydown", (e) => {
+  if ((e.ctrlKey || e.metaKey) && e.key && e.key.toLowerCase() === "k") {
+    e.preventDefault();
+    searchActions.openSearchModal();
+    return;
+  }
   if (e.key === "Escape") {
     const modal = document.getElementById("modal-backdrop");
     if (modal && modal.classList.contains("open")) closeModal();
@@ -270,6 +361,9 @@ function checkMidnightRollover() {
 }
 
 // --- Start app ---
+if (!applyHashRoute()) {
+  updateActiveNavButtons();
+}
 render();
 updateSyncUI();
 settingsActions.checkBrowserNotifications();

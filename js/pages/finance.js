@@ -2,7 +2,7 @@
 // СТРАНИЦА: ФИНАНСЫ (ОБЗОР, ИСТОРИЯ, АНАЛИТИКА, ЦЕЛИ, РЕГУЛЯРНЫЕ, ДОЛГИ)
 // =========================================================================
 import { CURRENCIES, CAT_COLORS } from "../constants.js";
-import { esc, todayISO, fmtCompactAxis } from "../utils.js";
+import { esc, todayISO, fmtCompactAxis, prevMonthISO } from "../utils.js";
 import { store } from "../state.js";
 import {
   convertAmount,
@@ -46,6 +46,9 @@ export function renderFinanceHistoryResults() {
   const filtered = filterTransactionsList(getOrderedTransactions());
   const sumInc = filtered.filter(t => t.type === "income").reduce((s, t) => s + convertAmount(t.amount, t.currency, base), 0);
   const sumExp = filtered.filter(t => t.type === "expense").reduce((s, t) => s + convertAmount(t.amount, t.currency, base), 0);
+  const limit = Math.max(10, Number(store.historyLimit) || 50);
+  const visible = filtered.slice(0, limit);
+  const remaining = filtered.length - visible.length;
   return {
     count: filtered.length,
     html: `
@@ -56,7 +59,13 @@ export function renderFinanceHistoryResults() {
         <span>Сальдо: <b>${fmtMoney(sumInc - sumExp, base)}</b></span>
       </div>
 
-      ${filtered.length ? filtered.map(renderTxItem).join("") : `<div class="empty-state">По выбранным фильтрам операций нет</div>`}
+      ${visible.length ? visible.map(renderTxItem).join("") : `<div class="empty-state">По выбранным фильтрам операций нет</div>`}
+      ${remaining > 0 ? `
+        <div style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin-top:14px;padding-top:12px;border-top:1px solid var(--border);">
+          <button type="button" class="btn btn-sm" onclick="showMoreHistory()">Показать ещё (+50)</button>
+          <button type="button" class="btn btn-sm" onclick="showAllHistory()">Показать все (${filtered.length})</button>
+        </div>
+      ` : ""}
     `
   };
 }
@@ -67,12 +76,14 @@ export function renderFinanceHistory() {
   const monthsSet = [...new Set(state.transactions.map(t => t.date.slice(0, 7)))].sort().reverse();
   const categoriesSet = [...new Set(state.transactions.map(t => (t.category || "").trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b, "ru"));
   const res = renderFinanceHistoryResults();
+  const hasActiveFilters = hf.month !== "all" || hf.type !== "all" || hf.category !== "all" || hf.accountId !== "all" || (hf.query || "").trim() !== "";
 
   return `
     <div class="card">
       <div class="card-header">
         <h2 class="card-title">📜 Полная история операций (<span id="history-count">${res.count}</span>)</h2>
         <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          ${hasActiveFilters ? `<button class="btn btn-sm" onclick="resetHistoryFilters()">✕ Сбросить</button>` : ""}
           <button class="btn btn-sm" onclick="exportTransactionsCSV(true)">⬇️ Экспорт CSV</button>
           <button class="btn btn-sm btn-primary" onclick="openTxModal()">+ Операция</button>
         </div>
@@ -127,19 +138,47 @@ export function renderFinanceAnalytics() {
   const base = state.settings.baseCurrency;
   if (!/^\d{4}-\d{2}$/.test(store.analyticsMonth || "")) store.analyticsMonth = todayISO().slice(0, 7);
   const analyticsMonth = store.analyticsMonth;
+  const curMonth = todayISO().slice(0, 7);
+  const prevMonth = prevMonthISO(analyticsMonth);
 
-  // 1. Структура расходов за выбранный месяц
+  // 1. Структура расходов и доходов за выбранный и предыдущий месяц
   const catMap = {};
   let totalMonthExp = 0;
-  state.transactions
-    .filter(tx => tx.type === "expense" && tx.date.startsWith(analyticsMonth))
-    .forEach(tx => {
-      const cat = (tx.category || "Без категории").trim();
-      const v = convertAmount(tx.amount, tx.currency, base);
-      catMap[cat] = (catMap[cat] || 0) + v;
-      totalMonthExp += v;
-    });
+  let totalMonthInc = 0;
+  let prevMonthExp = 0;
+  let prevMonthInc = 0;
+  state.transactions.forEach(tx => {
+    const v = convertAmount(tx.amount, tx.currency, base);
+    if (tx.date.startsWith(analyticsMonth)) {
+      if (tx.type === "expense") {
+        const cat = (tx.category || "Без категории").trim();
+        catMap[cat] = (catMap[cat] || 0) + v;
+        totalMonthExp += v;
+      } else if (tx.type === "income") {
+        totalMonthInc += v;
+      }
+    } else if (tx.date.startsWith(prevMonth)) {
+      if (tx.type === "expense") prevMonthExp += v;
+      else if (tx.type === "income") prevMonthInc += v;
+    }
+  });
   const catEntries = Object.entries(catMap).sort((a, b) => b[1] - a[1]);
+
+  const [aYr, aMo] = analyticsMonth.split("-").map(Number);
+  const daysInSelMonth = new Date(aYr, aMo, 0).getDate();
+  const isCurrentMonth = analyticsMonth === curMonth;
+  const daysElapsed = isCurrentMonth ? Math.max(1, new Date().getDate()) : daysInSelMonth;
+  const avgDailyExp = totalMonthExp / daysElapsed;
+  const projExp = isCurrentMonth ? avgDailyExp * daysInSelMonth : totalMonthExp;
+
+  const fmtMoMBadge = (cur, prev, invertGood = false) => {
+    if (!(prev > 0)) return `<span class="text-muted" style="font-size:11.5px;">Нет данных за ${prevMonth}</span>`;
+    const pct = Math.round(((cur - prev) / prev) * 100);
+    const arrow = pct > 0 ? "↑" : pct < 0 ? "↓" : "→";
+    const isGood = invertGood ? pct <= 0 : pct >= 0;
+    const cls = pct === 0 ? "badge-accent" : isGood ? "badge-green" : "badge-red";
+    return `<span class="badge ${cls}">${arrow} ${pct > 0 ? "+" : ""}${pct}% к ${prevMonth}</span>`;
+  };
 
   // SVG Donut chart
   const R = 70, C = 2 * Math.PI * R;
@@ -217,6 +256,24 @@ export function renderFinanceAnalytics() {
 
   return `
     <div class="stack">
+      <div class="grid-3">
+        <div class="card">
+          <div class="kpi-label">Расходы за ${analyticsMonth}</div>
+          <div class="kpi-value text-red money-nowrap">${fmtMoney(totalMonthExp, base)}</div>
+          <div class="kpi-sub">${fmtMoMBadge(totalMonthExp, prevMonthExp, true)}</div>
+        </div>
+        <div class="card">
+          <div class="kpi-label">Доходы за ${analyticsMonth}</div>
+          <div class="kpi-value text-green money-nowrap">${fmtMoney(totalMonthInc, base)}</div>
+          <div class="kpi-sub">${fmtMoMBadge(totalMonthInc, prevMonthInc, false)}</div>
+        </div>
+        <div class="card">
+          <div class="kpi-label">Средний расход / день</div>
+          <div class="kpi-value money-nowrap">${fmtMoney(avgDailyExp, base)}</div>
+          <div class="kpi-sub">${isCurrentMonth ? `Прогноз до конца месяца: <b>${fmtMoney(projExp, base)}</b>` : `За ${daysInSelMonth} дн. месяца`}</div>
+        </div>
+      </div>
+
       <div class="card">
         <div class="card-header">
           <h2 class="card-title">🎯 Месячные лимиты по категориям (${analyticsMonth})</h2>
@@ -238,7 +295,7 @@ export function renderFinanceAnalytics() {
                 <div style="padding-bottom:10px;border-bottom:1px solid var(--border);">
                   <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:5px;">
                     <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-                      <strong>${esc(b.category)}</strong>
+                      <strong class="clickable-cat" data-cat="${esc(b.category)}" data-month="${analyticsMonth}" onclick="openHistoryForCategory(this.dataset.cat, this.dataset.month)" title="Показать операции этой категории">${esc(b.category)}</strong>
                       <span class="badge ${b.diff >= 0 ? "badge-green" : "badge-red"}">
                         ${b.diff >= 0 ? `Профицит +${fmtMoney(b.diff, base)}` : `Дефицит −${fmtMoney(Math.abs(b.diff), base)}`}
                       </span>
@@ -281,7 +338,7 @@ export function renderFinanceAnalytics() {
                 return `
                   <div>
                     <div style="display:flex;justify-content:space-between;font-size:13px;margin-bottom:4px;">
-                      <span><span style="color:${color};">●</span> <b>${esc(cat)}</b></span>
+                      <span class="clickable-cat" data-cat="${esc(cat)}" data-month="${analyticsMonth}" onclick="openHistoryForCategory(this.dataset.cat, this.dataset.month)" title="Показать операции этой категории"><span style="color:${color};">●</span> <b>${esc(cat)}</b></span>
                       <span><b>${fmtMoney(val, base)}</b> <span class="text-muted">(${pct}%)</span></span>
                     </div>
                     <div class="progress-bar">
@@ -369,13 +426,18 @@ export function renderFinance() {
         </div>
         ${(state.quickExpenses || []).length ? `
           <div class="quick-exp-bar">
-            ${state.quickExpenses.map(qe => `
-              <div class="quick-exp-chip" onclick="runQuickExpense('${qe.id}')" title="Нажми, чтобы сразу списать ${fmtMoney(qe.amount, qe.currency)}">
+            ${state.quickExpenses.map(qe => {
+              const boundAcc = qe.accountId ? state.accounts.find(a => a.id === qe.accountId) : null;
+              const chipTitle = `Нажми, чтобы сразу списать ${fmtMoney(qe.amount, qe.currency)}${boundAcc ? ` со счёта «${boundAcc.name}»` : " с основного счёта"}`;
+              return `
+              <div class="quick-exp-chip" onclick="runQuickExpense('${qe.id}')" title="${esc(chipTitle)}">
                 <span>${esc(qe.emoji || "⚡")} ${esc(qe.name)}</span>
                 <b class="text-red">−${fmtMoney(qe.amount, qe.currency)}</b>
+                <button type="button" class="quick-exp-edit" onclick="event.stopPropagation();openQuickExpenseModal('${qe.id}')" title="Редактировать шаблон" aria-label="Редактировать шаблон">✎</button>
                 <button type="button" class="quick-exp-del" onclick="event.stopPropagation();deleteQuickExpense('${qe.id}')" title="Удалить шаблон" aria-label="Удалить шаблон">✕</button>
               </div>
-            `).join("")}
+            `;
+            }).join("")}
           </div>
         ` : `<div class="text-muted" style="font-size:12.5px;">Добавь частые траты (например, Кофе 250 ₽, Проезд) — они будут списываться в один клик.</div>`}
       </div>

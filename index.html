@@ -26,11 +26,12 @@
     <div class="brand-diamond" style="width:24px;height:24px;font-size:12px;">◆</div>
     <span>LifeOS</span>
   </div>
-  <div style="display:flex;align-items:center;gap:8px;">
+  <div style="display:flex;align-items:center;gap:6px;">
     <button class="btn btn-sm" id="mobile-sync-btn" onclick="openSyncModal()">
       <span class="sync-dot" id="mobile-sync-dot"></span>
       <span id="mobile-sync-label">Синхр.</span>
     </button>
+    <button class="btn btn-sm" onclick="openSearchModal()" title="Поиск (Ctrl+K)" aria-label="Глобальный поиск">🔍</button>
     <button class="btn btn-sm" id="mobile-privacy-btn" onclick="togglePrivacy()" title="Скрыть/показать суммы" aria-label="Скрыть или показать суммы">👁</button>
     <button class="btn btn-sm" onclick="openAppearanceModal()" title="Внешний вид" aria-label="Внешний вид и уведомления">🎨</button>
     <button class="btn btn-sm" onclick="openBackupModal()" title="Бэкап" aria-label="Резервная копия и импорт">💾</button>
@@ -43,6 +44,10 @@
       <div class="brand-diamond">◆</div>
       <span>LifeOS</span>
     </div>
+    <button type="button" class="search-trigger" onclick="openSearchModal()" aria-label="Открыть поиск">
+      <span>🔍 Поиск…</span>
+      <kbd class="kbd-hint">Ctrl+K</kbd>
+    </button>
     <nav class="nav-list" id="desktop-nav">
       <button class="nav-btn active" data-page="dashboard"><span class="nav-icon">📊</span>Обзор</button>
       <button class="nav-btn" data-page="finance"><span class="nav-icon">💳</span>Финансы</button>

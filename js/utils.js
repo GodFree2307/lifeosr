@@ -29,6 +29,25 @@ export function diffDaysISO(targetIso, baseIso = todayISO()) {
   return isoToUtcDay(targetIso) - isoToUtcDay(baseIso);
 }
 
+export function dateToLocalISO(dateOrMs) {
+  if (dateOrMs === null || dateOrMs === undefined || dateOrMs === "") return "";
+  const d = dateOrMs instanceof Date ? dateOrMs : new Date(dateOrMs);
+  if (isNaN(d.getTime())) return "";
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
+export function prevMonthISO(yyyyMm) {
+  const m = String(yyyyMm || todayISO().slice(0, 7)).match(/^(\d{4})-(\d{2})$/);
+  if (!m) return todayISO().slice(0, 7);
+  let y = Number(m[1]);
+  let mo = Number(m[2]) - 1;
+  if (mo < 1) {
+    mo = 12;
+    y -= 1;
+  }
+  return `${y}-${String(mo).padStart(2, "0")}`;
+}
+
 export function uid() {
   return Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 }

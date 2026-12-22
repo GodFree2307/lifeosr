@@ -1,4 +1,4 @@
-const CACHE_NAME = "lifeos-cache-v13";
+const CACHE_NAME = "lifeos-cache-v14";
 const NETWORK_TIMEOUT_MS = 3500;
 const CORE_ASSETS = [
   "./",
@@ -28,7 +28,8 @@ const CORE_ASSETS = [
   "./js/actions/habitsActions.js",
   "./js/actions/workoutsActions.js",
   "./js/actions/sleepActions.js",
-  "./js/actions/settingsActions.js"
+  "./js/actions/settingsActions.js",
+  "./js/actions/searchActions.js"
 ];
 
 self.addEventListener("install", (event) => {

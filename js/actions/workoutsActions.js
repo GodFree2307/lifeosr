@@ -217,21 +217,23 @@ export function addExRow(ex = null, containerId = "w-ex-list") {
   }
 }
 
-// --- Workouts (create + edit + delete with Undo) ---
-export function openWorkoutModal(templateId = null, preserveDate = null, editId = null) {
+// --- Workouts (create + edit + duplicate + save template + delete with Undo) ---
+export function openWorkoutModal(templateId = null, preserveDate = null, editId = null, copyFromId = null) {
   stopRestTimerInternal();
   restTimerPreset = 90;
   restTimerSec = 90;
   restTimerEndAt = 0;
   const editW = editId ? store.state.workouts.find(w => w.id === editId) : null;
-  const tpl = !editW && templateId ? (store.state.workoutTemplates || []).find(t => t.id === templateId) : null;
+  const copyW = !editW && copyFromId ? store.state.workouts.find(w => w.id === copyFromId) : null;
+  const tpl = !editW && !copyW && templateId ? (store.state.workoutTemplates || []).find(t => t.id === templateId) : null;
   const dateVal = editW ? editW.date : (preserveDate || todayISO());
-  const titleVal = editW ? editW.title : (tpl?.title || "Тренировка");
-  const initialExercises = editW ? (editW.exercises || []) : (tpl ? (tpl.exercises || []) : []);
+  const titleVal = editW ? editW.title : (copyW ? copyW.title : (tpl?.title || "Тренировка"));
+  const noteVal = editW ? (editW.note || "") : (copyW ? (copyW.note || "") : "");
+  const initialExercises = editW ? (editW.exercises || []) : (copyW ? (copyW.exercises || []) : (tpl ? (tpl.exercises || []) : []));
 
   openModal(`
     <div class="modal-header">
-      <h3 class="modal-title">${editW ? "Редактировать тренировку" : tpl ? "Тренировка по шаблону" : "Записать тренировку"}</h3>
+      <h3 class="modal-title">${editW ? "Редактировать тренировку" : copyW ? "Повтор тренировки" : tpl ? "Тренировка по шаблону" : "Записать тренировку"}</h3>
       <button class="modal-close" onclick="closeModal()" aria-label="Закрыть">×</button>
     </div>
     <div class="rest-timer-bar" id="rest-timer-bar">
@@ -261,6 +263,7 @@ export function openWorkoutModal(templateId = null, preserveDate = null, editId 
         <div class="field"><label>Название</label><input id="w-title" required value="${esc(titleVal)}" /></div>
         <div class="field"><label>Дата</label><input id="w-date" type="date" value="${dateVal}" required /></div>
       </div>
+      <div class="field"><label>Заметка (необязательно)</label><input id="w-note" value="${esc(noteVal)}" placeholder="Самочувствие, темп, комментарии..." /></div>
       <div id="w-ex-list" class="stack" style="gap:8px;margin-bottom:10px;"></div>
       <button type="button" class="btn btn-sm" style="margin-bottom:12px;" onclick="addExRow()">+ Добавить упражнение</button>
       <button class="btn btn-primary" style="width:100%;">${editW ? "Сохранить изменения" : "Сохранить тренировку"}</button>
@@ -290,6 +293,7 @@ export function saveWorkout(e, editId = "") {
     id: editId || uid(),
     title: document.getElementById("w-title").value.trim(),
     date: document.getElementById("w-date").value,
+    note: (document.getElementById("w-note")?.value || "").trim(),
     exercises,
     updatedAt: Date.now()
   };
@@ -298,6 +302,35 @@ export function saveWorkout(e, editId = "") {
   store.selectedExercise = exercises[0].name;
   closeModal();
   saveState();
+}
+
+export function duplicateWorkout(id) {
+  openWorkoutModal(null, todayISO(), null, id);
+}
+
+export function saveWorkoutAsTemplate(id) {
+  const w = store.state.workouts.find(x => x.id === id);
+  if (!w) return;
+  if (!Array.isArray(store.state.workoutTemplates)) store.state.workoutTemplates = [];
+  const snap = captureSnapshot();
+  const tplId = uid();
+  store.state.workoutTemplates.push({
+    id: tplId,
+    title: w.title || "Шаблон тренировки",
+    exercises: (w.exercises || []).map(ex => ({
+      name: ex.name,
+      sets: Number(ex.sets) || 1,
+      reps: Number(ex.reps) || 1,
+      unit: ex.unit || "reps",
+      load: ex.load || ""
+    })),
+    updatedAt: Date.now()
+  });
+  saveState();
+  showToast(`Сохранён шаблон «${w.title}»`, {
+    type: "success",
+    undo: () => restoreUndoSnapshot(snap, [tplId])
+  });
 }
 
 export function deleteWorkout(id) {

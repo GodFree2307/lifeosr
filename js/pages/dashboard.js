@@ -96,14 +96,18 @@ export function renderDashboard() {
         <button class="btn btn-primary" onclick="addTask()" aria-label="Добавить задачу">+</button>
       </div>
       ${(store.state.tasks || []).length ? [...store.state.tasks]
-        .sort((a, b) => Number(a.done) - Number(b.done) || (b.updatedAt || 0) - (a.updatedAt || 0))
+        .sort((a, b) => Number(a.done) - Number(b.done) || Number(Boolean(b.priority)) - Number(Boolean(a.priority)) || (b.updatedAt || 0) - (a.updatedAt || 0))
         .map(tk => `
           <div class="list-item" style="padding:8px 0;">
-            <div style="display:flex;align-items:center;gap:10px;min-width:0;">
+            <div style="display:flex;align-items:center;gap:10px;min-width:0;flex:1;">
               <button class="habit-check ${tk.done ? "done" : ""}" style="width:26px;height:26px;border-radius:7px;font-size:13px;" onclick="toggleTask('${tk.id}')" aria-label="Отметить задачу">✓</button>
-              <span class="${tk.done ? "task-done-text" : ""}" style="word-break:break-word;">${esc(tk.text)}</span>
+              <span class="${tk.done ? "task-done-text" : ""}" style="word-break:break-word;${tk.priority && !tk.done ? "font-weight:600;" : ""}">${esc(tk.text)}</span>
             </div>
-            <button class="btn btn-xs btn-danger" onclick="deleteTask('${tk.id}')" title="Удалить" aria-label="Удалить задачу">✕</button>
+            <div style="display:flex;align-items:center;gap:4px;flex-shrink:0;">
+              <button class="btn btn-xs task-prio-btn ${tk.priority ? "active" : ""}" onclick="toggleTaskPriority('${tk.id}')" title="${tk.priority ? "Снять приоритет" : "Отметить приоритетом"}" aria-label="Приоритет задачи">${tk.priority ? "⭐" : "☆"}</button>
+              <button class="btn btn-xs" onclick="openTaskEditModal('${tk.id}')" title="Редактировать" aria-label="Редактировать задачу">✎</button>
+              <button class="btn btn-xs btn-danger" onclick="deleteTask('${tk.id}')" title="Удалить" aria-label="Удалить задачу">✕</button>
+            </div>
           </div>
         `).join("") : `<div class="text-muted" style="font-size:12.5px;padding:4px 0;">Задач пока нет — добавь пару дел на день</div>`}
     </div>

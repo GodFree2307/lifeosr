@@ -1,7 +1,7 @@
 // =========================================================================
 // СТРАНИЦА: КРОСС-АНАЛИТИКА И ИТОГИ МЕСЯЦА
 // =========================================================================
-import { esc, todayISO, calcSleepDurationMin, fmtDuration } from "../utils.js";
+import { esc, todayISO, offsetISO, dateToLocalISO, calcSleepDurationMin, fmtDuration } from "../utils.js";
 import { store } from "../state.js";
 import { convertAmount, fmtMoney, isHabitScheduled, isHabitDone } from "../selectors.js";
 
@@ -32,7 +32,11 @@ export function renderInsights() {
   for (let d = 1; d <= daysInMonth; d++) {
     const iso = `${m}-${String(d).padStart(2, "0")}`;
     if (iso > tIso) break;
-    const sched = store.state.habits.filter(h => isHabitScheduled(h, iso));
+    const sched = store.state.habits.filter(h => {
+      const createdISO = h.createdAt ? dateToLocalISO(h.createdAt) : "";
+      if (createdISO && iso < createdISO && !(h.logs && h.logs[iso])) return false;
+      return isHabitScheduled(h, iso);
+    });
     totalSched += sched.length;
     totalDone += sched.filter(h => isHabitDone(h, iso)).length;
   }
@@ -109,6 +113,63 @@ export function renderInsights() {
   }).filter(x => x.doneCount > 0 || x.missCount > 0)
     .sort((a, b) => (b.delta ?? -99) - (a.delta ?? -99));
 
+  // Cross-analytics: Workouts <-> Mood & Sleep
+  const workoutDates = new Set(store.state.workouts.map(w => w.date));
+  const wDayRatings = [];
+  const restDayRatings = [];
+  ratedDates.forEach(([d, c]) => {
+    if (workoutDates.has(d)) wDayRatings.push(Number(c.rating));
+    else restDayRatings.push(Number(c.rating));
+  });
+  const afterWorkoutSleepDur = [];
+  const afterWorkoutSleepQ = [];
+  const restSleepDur = [];
+  const restSleepQ = [];
+  sleepFiltered.forEach(s => {
+    const prevDay = offsetISO(-1, s.date);
+    const dur = calcSleepDurationMin(s.bedtime, s.waketime);
+    if (workoutDates.has(prevDay)) {
+      afterWorkoutSleepDur.push(dur);
+      if (s.quality) afterWorkoutSleepQ.push(Number(s.quality));
+    } else {
+      restSleepDur.push(dur);
+      if (s.quality) restSleepQ.push(Number(s.quality));
+    }
+  });
+  const hasWorkoutCorr = (wDayRatings.length + restDayRatings.length > 0 && workoutDates.size > 0)
+    || (afterWorkoutSleepDur.length > 0);
+
+  // Cross-analytics: Sleep & Mood <-> Spending
+  const dailyExpMap = {};
+  store.state.transactions.forEach(tx => {
+    if (tx.type !== "expense") return;
+    if (store.insightsScope === "month" && !tx.date.startsWith(m)) return;
+    const v = convertAmount(tx.amount, tx.currency, base);
+    dailyExpMap[tx.date] = (dailyExpMap[tx.date] || 0) + v;
+  });
+  const lowSleepExp = [];
+  const goodSleepExp = [];
+  sleepFiltered.forEach(s => {
+    const dur = calcSleepDurationMin(s.bedtime, s.waketime);
+    const exp = dailyExpMap[s.date] || 0;
+    if (dur < 360) lowSleepExp.push(exp);
+    else if (dur >= 420) goodSleepExp.push(exp);
+  });
+  const lowMoodExp = [];
+  const highMoodExp = [];
+  ratedDates.forEach(([d, c]) => {
+    const r = Number(c.rating);
+    const exp = dailyExpMap[d] || 0;
+    if (r <= 2) lowMoodExp.push(exp);
+    else if (r >= 4) highMoodExp.push(exp);
+  });
+  const hasSpendCorr = (lowSleepExp.length + goodSleepExp.length > 0) || (lowMoodExp.length + highMoodExp.length > 0);
+
+  const avgLowSleepExp = avgArr(lowSleepExp);
+  const avgGoodSleepExp = avgArr(goodSleepExp);
+  const avgLowMoodExp = avgArr(lowMoodExp);
+  const avgHighMoodExp = avgArr(highMoodExp);
+
   return `
     <div class="page-header">
       <div>
@@ -128,7 +189,10 @@ export function renderInsights() {
       <div class="card">
         <div class="card-header">
           <h2 class="card-title">📅 Итоги месяца (${store.insightsMonth})</h2>
-          <span class="badge badge-accent">Monthly Review</span>
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+            <button type="button" class="btn btn-xs" onclick="copyMonthlyReview()">📋 Скопировать итоги</button>
+            <span class="badge badge-accent">Monthly Review</span>
+          </div>
         </div>
         <div class="grid-4" style="margin-bottom:12px;">
           <div style="background:var(--bg);border:1px solid var(--border);border-radius:10px;padding:12px;">
@@ -170,7 +234,7 @@ export function renderInsights() {
             <span class="text-muted" style="font-size:12px;">Совпадений: ${sleepPairsCount}</span>
           </div>
           ${sleepPairsCount > 0 ? `
-            ${sleepInsightText ? `<div style="background:var(--accent-soft);border:1px solid rgba(99,102,241,0.3);border-radius:10px;padding:10px 12px;font-size:12.5px;margin-bottom:12px;">💡 ${sleepInsightText}</div>` : ""}
+            ${sleepInsightText ? `<div style="background:var(--accent-soft);border:1px solid var(--accent);border-radius:10px;padding:10px 12px;font-size:12.5px;margin-bottom:12px;">💡 ${sleepInsightText}</div>` : ""}
             <div class="stack" style="gap:10px;">
               ${Object.values(sleepBuckets).map(b => {
                 const avg = avgArr(b.ratings);
@@ -221,6 +285,58 @@ export function renderInsights() {
               }).join("")}
             </div>
           ` : `<div class="empty-state">Оценивай качество дня в разделе «Привычки» — система покажет, какие привычки сильнее всего поднимают твоё настроение.</div>`}
+        </div>
+      </div>
+
+      <div class="grid-2">
+        <div class="card">
+          <div class="card-header">
+            <h2 class="card-title">🏋️ Тренировки ↔ Настроение и Сон</h2>
+            <span class="text-muted" style="font-size:12px;">${store.insightsScope === "month" ? m : "за всё время"}</span>
+          </div>
+          ${hasWorkoutCorr ? `
+            <div class="stack" style="gap:10px;font-size:13px;">
+              <div style="background:var(--bg);border:1px solid var(--border);border-radius:10px;padding:10px 12px;">
+                <div class="kpi-label">Оценка дня</div>
+                <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+                  <span>День тренировки (${wDayRatings.length}): <b>${wDayRatings.length ? `⭐ ${avgArr(wDayRatings).toFixed(2)}` : "—"}</b></span>
+                  <span>Без тренировки (${restDayRatings.length}): <b>${restDayRatings.length ? `⭐ ${avgArr(restDayRatings).toFixed(2)}` : "—"}</b></span>
+                </div>
+              </div>
+              <div style="background:var(--bg);border:1px solid var(--border);border-radius:10px;padding:10px 12px;">
+                <div class="kpi-label">Сон после дня тренировки</div>
+                <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+                  <span>После тренировки (${afterWorkoutSleepDur.length}): <b>${afterWorkoutSleepDur.length ? fmtDuration(avgArr(afterWorkoutSleepDur)) : "—"}</b>${afterWorkoutSleepQ.length ? ` <span class="text-muted">(${avgArr(afterWorkoutSleepQ).toFixed(1)}/5)</span>` : ""}</span>
+                  <span>После отдыха (${restSleepDur.length}): <b>${restSleepDur.length ? fmtDuration(avgArr(restSleepDur)) : "—"}</b>${restSleepQ.length ? ` <span class="text-muted">(${avgArr(restSleepQ).toFixed(1)}/5)</span>` : ""}</span>
+                </div>
+              </div>
+            </div>
+          ` : `<div class="empty-state">Записывай тренировки, сон и оценку дня — здесь появится связь восстановления и настроения со спортом.</div>`}
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <h2 class="card-title">💸 Сон и настроение ↔ Расходы</h2>
+            <span class="text-muted" style="font-size:12px;">${store.insightsScope === "month" ? m : "за всё время"}</span>
+          </div>
+          ${hasSpendCorr ? `
+            <div class="stack" style="gap:10px;font-size:13px;">
+              <div style="background:var(--bg);border:1px solid var(--border);border-radius:10px;padding:10px 12px;">
+                <div class="kpi-label">Средние расходы в день по длительности сна</div>
+                <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+                  <span>Недосып &lt; 6ч (${lowSleepExp.length}): <b>${avgLowSleepExp !== null ? fmtMoney(avgLowSleepExp, base) : "—"}</b></span>
+                  <span>Сон ≥ 7ч (${goodSleepExp.length}): <b>${avgGoodSleepExp !== null ? fmtMoney(avgGoodSleepExp, base) : "—"}</b></span>
+                </div>
+              </div>
+              <div style="background:var(--bg);border:1px solid var(--border);border-radius:10px;padding:10px 12px;">
+                <div class="kpi-label">Средние расходы в день по настроению</div>
+                <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+                  <span>Низкая оценка 1–2 (${lowMoodExp.length}): <b>${avgLowMoodExp !== null ? fmtMoney(avgLowMoodExp, base) : "—"}</b></span>
+                  <span>Высокая 4–5 (${highMoodExp.length}): <b>${avgHighMoodExp !== null ? fmtMoney(avgHighMoodExp, base) : "—"}</b></span>
+                </div>
+              </div>
+            </div>
+          ` : `<div class="empty-state">Отмечай сон, настроение и траты — здесь отобразится связь импульсивных расходов со сном и самочувствием.</div>`}
         </div>
       </div>
     </div>

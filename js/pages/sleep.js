@@ -132,6 +132,48 @@ export function renderSleep() {
       </div>
     </div>
 
+    ${(() => {
+      const monthTagged = monthLogs.filter(l => l.tags && l.tags.length);
+      const srcLogs = monthTagged.length ? monthTagged : state.sleepLogs.filter(l => l.tags && l.tags.length);
+      if (!srcLogs.length) return "";
+      const scopeLabel = monthTagged.length ? sleepMonth : "за всё время";
+      const tagMap = {};
+      srcLogs.forEach(l => {
+        const dur = calcSleepDurationMin(l.bedtime, l.waketime);
+        (l.tags || []).forEach(tg => {
+          if (!tagMap[tg]) tagMap[tg] = { tag: tg, count: 0, durSum: 0, qSum: 0, qCount: 0 };
+          tagMap[tg].count++;
+          tagMap[tg].durSum += dur;
+          if (l.quality) { tagMap[tg].qSum += Number(l.quality); tagMap[tg].qCount++; }
+        });
+      });
+      const stats = Object.values(tagMap)
+        .map(x => ({ ...x, avgDur: x.durSum / x.count, avgQ: x.qCount ? (x.qSum / x.qCount).toFixed(1) : null }))
+        .sort((a, b) => b.count - a.count || b.avgDur - a.avgDur);
+      return `
+        <div class="card" style="margin-bottom:16px;">
+          <div class="card-header">
+            <h2 class="card-title">🏷️ Влияние тегов на сон</h2>
+            <span class="text-muted" style="font-size:12px;">${scopeLabel}</span>
+          </div>
+          <div class="grid-3" style="gap:10px;">
+            ${stats.map(st => `
+              <div style="background:var(--bg);border:1px solid var(--border);border-radius:10px;padding:10px 12px;">
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:4px;">
+                  <span class="badge badge-cyan">${esc(st.tag)}</span>
+                  <span class="text-muted" style="font-size:11.5px;">${st.count} ноч.</span>
+                </div>
+                <div style="display:flex;gap:10px;align-items:center;font-size:13px;flex-wrap:wrap;">
+                  <b>${fmtDuration(st.avgDur)}</b>
+                  ${st.avgQ ? `<span class="badge badge-amber">⭐ ${st.avgQ}/5</span>` : ""}
+                </div>
+              </div>
+            `).join("")}
+          </div>
+        </div>
+      `;
+    })()}
+
     <div class="card">
       <div class="card-header"><h2 class="card-title">Записи за ${sleepMonth}</h2></div>
       ${monthLogs.length ? [...monthLogs].sort((a,b) => b.date.localeCompare(a.date)).map(l => `

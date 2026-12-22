@@ -16,6 +16,7 @@ import {
   openConfirmModal,
   showToast
 } from "../ui.js";
+import { isHabitDone } from "../selectors.js";
 
 let renderFn = () => {};
 export function registerHabitsRender(fn) {
@@ -92,6 +93,19 @@ export function stepHabit(id, iso, dir) {
   if (!h.logs) h.logs = {};
   if (!h.logUpdatedAt) h.logUpdatedAt = {};
   h.logs[iso] = Math.max(0, (Number(h.logs[iso]) || 0) + dir * (Number(h.step) || 1));
+  h.logUpdatedAt[iso] = Date.now();
+  delete h._demo;
+  h.updatedAt = Date.now();
+  saveState();
+}
+
+export function completeHabitCounter(id, iso) {
+  flushUnsavedDayNote();
+  const h = store.state.habits.find(x => x.id === id);
+  if (!h) return;
+  if (!h.logs) h.logs = {};
+  if (!h.logUpdatedAt) h.logUpdatedAt = {};
+  h.logs[iso] = isHabitDone(h, iso) ? 0 : (Number(h.target) || 1);
   h.logUpdatedAt[iso] = Date.now();
   delete h._demo;
   h.updatedAt = Date.now();
@@ -222,6 +236,7 @@ export function saveHabit(e, editId = "") {
     cycleStart: document.getElementById("h-start").value || todayISO(),
     logs: existing ? (existing.logs || {}) : {},
     logUpdatedAt: existing ? (existing.logUpdatedAt || {}) : {},
+    createdAt: existing?.createdAt || Date.now(),
     updatedAt: Date.now()
   };
   if (editId) store.state.habits = store.state.habits.map(x => x.id === editId ? obj : x);
@@ -237,8 +252,9 @@ export function addTask() {
   const text = input.value.trim();
   if (!text) return;
   if (!Array.isArray(store.state.tasks)) store.state.tasks = [];
-  store.state.tasks.push({ id: uid(), text, done: false, date: todayISO(), updatedAt: Date.now() });
+  store.state.tasks.push({ id: uid(), text, done: false, priority: false, date: todayISO(), updatedAt: Date.now() });
   saveState();
+  requestAnimationFrame(() => document.getElementById("new-task-input")?.focus());
 }
 
 export function toggleTask(id) {
@@ -247,6 +263,53 @@ export function toggleTask(id) {
   tk.done = !tk.done;
   delete tk._demo;
   tk.updatedAt = Date.now();
+  saveState();
+}
+
+export function toggleTaskPriority(id) {
+  const tk = (store.state.tasks || []).find(t => t.id === id);
+  if (!tk) return;
+  tk.priority = !tk.priority;
+  delete tk._demo;
+  tk.updatedAt = Date.now();
+  saveState();
+}
+
+export function openTaskEditModal(id) {
+  const tk = (store.state.tasks || []).find(t => t.id === id);
+  if (!tk) return;
+  openModal(`
+    <div class="modal-header">
+      <h3 class="modal-title">Редактировать задачу</h3>
+      <button class="modal-close" onclick="closeModal()" aria-label="Закрыть">×</button>
+    </div>
+    <form onsubmit="saveTaskEdit(event, '${tk.id}')">
+      <div class="field">
+        <label>Текст задачи</label>
+        <input id="tk-text" required value="${esc(tk.text || "")}" />
+      </div>
+      <div class="field">
+        <label style="display:flex;align-items:center;gap:8px;color:var(--text);cursor:pointer;">
+          <input id="tk-prio" type="checkbox" style="width:auto;" ${tk.priority ? "checked" : ""} />
+          <span>⭐ Приоритетная задача (отображать выше)</span>
+        </label>
+      </div>
+      <button class="btn btn-primary" style="width:100%;">Сохранить</button>
+    </form>
+  `);
+}
+
+export function saveTaskEdit(e, id) {
+  e.preventDefault();
+  const tk = (store.state.tasks || []).find(t => t.id === id);
+  if (!tk) return;
+  const text = (document.getElementById("tk-text")?.value || "").trim();
+  if (!text) return showToast("Введите текст задачи.", { type: "error" });
+  tk.text = text;
+  tk.priority = Boolean(document.getElementById("tk-prio")?.checked);
+  delete tk._demo;
+  tk.updatedAt = Date.now();
+  closeModal();
   saveState();
 }
 
