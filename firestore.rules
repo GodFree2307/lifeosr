@@ -1,0 +1,157 @@
+rules_version = '2';
+
+// ===============================================================
+// Assumed Data Model
+// ===============================================================
+//
+// Project: lifeos-674b0 (LifeOS personal life tracker)
+//
+// Collection: users/{userId}/lifeos/{docId}
+// Document ID: 'state' ONLY (all other docIds and collection listing are denied;
+//              no parent users/{userId} document is used or required)
+// Access: Strictly owner-only for signed-in NON-anonymous Firebase Auth users.
+// Fields:
+//   - payload: string (required, 1..980000 chars) - JSON-serialized LifeOS state.
+//              Note: Rules String.size() counts Unicode characters; app.js also
+//              enforces a 950,000-byte UTF-8 limit and Firestore enforces a 1 MiB
+//              total document size limit server-side.
+//   - updatedAt: number (required, > 0 and <= 8640000000000000) - client epoch
+//                milliseconds timestamp from Date.now(). Not restricted to
+//                request.time or strict monotonicity so offline sync catch-up
+//                and minor multi-device clock skew continue to work.
+//   - schemaVersion: int (required, must equal 2) - cloud state schema version.
+//   - ownerUid: string (required, immutable, 1..128 chars, == request.auth.uid)
+//               - owning Firebase Auth UID.
+//
+// Collection: lifeos_profiles/{profileId} (legacy)
+// Access: Denied for all reads and writes. Legacy sync-code profiles are locked
+//         down once migrated to users/{uid}/lifeos/state.
+//
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    // Check if the user is authenticated
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    // Check if the authenticated user matches the path userId
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    // Check if the user is signed in with a non-anonymous Auth provider
+    function isNonAnonymousUser() {
+      return isAuthenticated() &&
+             'firebase' in request.auth.token &&
+             request.auth.token.firebase is map &&
+             'sign_in_provider' in request.auth.token.firebase &&
+             request.auth.token.firebase.sign_in_provider is string &&
+             request.auth.token.firebase.sign_in_provider != 'anonymous';
+    }
+
+    // Check if the caller is the non-anonymous owner for the path userId
+    function isNonAnonymousOwner(userId) {
+      return isOwner(userId) && isNonAnonymousUser();
+    }
+
+    // Restrict LifeOS documents to the single 'state' document
+    function isStateDoc(docId) {
+      return docId == 'state';
+    }
+
+    // Validate that all required fields exist on the data map
+    function hasRequiredFields(data, fields) {
+      return data.keys().hasAll(fields);
+    }
+
+    // Validate that the data map contains only allowed fields
+    function hasOnlyAllowedFields(data, fields) {
+      return data.keys().hasOnly(fields);
+    }
+
+    // Validate that immutable fields were not modified on update
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    // Verify ownerUid matches the caller on create
+    function uidUnchanged() {
+      return request.resource.data.ownerUid is string &&
+             request.resource.data.ownerUid == request.auth.uid;
+    }
+
+    // Verify ownerUid cannot be modified on update
+    function uidNotModified() {
+      return 'ownerUid' in resource.data &&
+             resource.data.ownerUid is string &&
+             request.resource.data.ownerUid is string &&
+             resource.data.ownerUid == request.resource.data.ownerUid &&
+             areImmutableFieldsUnchanged(['ownerUid']);
+    }
+
+    // Validate numeric epoch millisecond timestamp (8.64e15 is max JS Date ms)
+    function isValidEpochMs(value) {
+      return value is number && value > 0 && value <= 8640000000000000;
+    }
+
+    // ===============================================================
+    // Domain Validators (used in both create and update)
+    // ===============================================================
+
+    function isValidLifeOSState(data) {
+      let allowedFields = ['payload', 'updatedAt', 'schemaVersion', 'ownerUid'];
+      return hasRequiredFields(data, allowedFields) &&
+             hasOnlyAllowedFields(data, allowedFields) &&
+             data.payload is string &&
+             data.payload.size() > 0 &&
+             data.payload.size() <= 980000 &&
+             isValidEpochMs(data.updatedAt) &&
+             data.schemaVersion is int &&
+             data.schemaVersion == 2 &&
+             data.ownerUid is string &&
+             data.ownerUid.size() > 0 &&
+             data.ownerUid.size() <= 128 &&
+             data.ownerUid == request.auth.uid;
+    }
+
+    // ===============================================================
+    // Collection Rules
+    // ===============================================================
+
+    // Owner-only private LifeOS state document.
+    // Single-document get/onSnapshot is allowed; collection listing is denied.
+    match /users/{userId}/lifeos/{docId} {
+      allow get: if isStateDoc(docId) && isNonAnonymousOwner(userId);
+      allow list: if false;
+
+      allow create: if isStateDoc(docId) &&
+                       isNonAnonymousOwner(userId) &&
+                       isValidLifeOSState(request.resource.data) &&
+                       uidUnchanged();
+
+      allow update: if isStateDoc(docId) &&
+                       isNonAnonymousOwner(userId) &&
+                       isValidLifeOSState(request.resource.data) &&
+                       uidNotModified();
+
+      allow delete: if isStateDoc(docId) && isNonAnonymousOwner(userId);
+    }
+
+    // Legacy sync-code profiles are locked down once migrated to users/{uid}/lifeos/state.
+    match /lifeos_profiles/{profileId} {
+      allow read, write: if false;
+    }
+
+    // Default deny-all fallback for all other paths and subcollections.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

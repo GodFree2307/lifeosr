@@ -1,4 +1,4 @@
-const CACHE_NAME = "lifeos-cache-v12";
+const CACHE_NAME = "lifeos-cache-v13";
 const NETWORK_TIMEOUT_MS = 3500;
 const CORE_ASSETS = [
   "./",
@@ -10,7 +10,25 @@ const CORE_ASSETS = [
   "./icons/icon-192.png",
   "./icons/icon-512.png",
   "./icons/icon-512-maskable.png",
-  "./icons/apple-touch-icon.png"
+  "./icons/apple-touch-icon.png",
+  "./js/constants.js",
+  "./js/utils.js",
+  "./js/charts.js",
+  "./js/state.js",
+  "./js/selectors.js",
+  "./js/ui.js",
+  "./js/sync.js",
+  "./js/pages/dashboard.js",
+  "./js/pages/finance.js",
+  "./js/pages/habits.js",
+  "./js/pages/workouts.js",
+  "./js/pages/sleep.js",
+  "./js/pages/insights.js",
+  "./js/actions/financeActions.js",
+  "./js/actions/habitsActions.js",
+  "./js/actions/workoutsActions.js",
+  "./js/actions/sleepActions.js",
+  "./js/actions/settingsActions.js"
 ];
 
 self.addEventListener("install", (event) => {

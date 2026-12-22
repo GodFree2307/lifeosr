@@ -1,0 +1,337 @@
+// =========================================================================
+// ДЕЙСТВИЯ: ИНСАЙТЫ, ВНЕШНИЙ ВИД, УВЕДОМЛЕНИЯ, БЭКАП И СБРОС
+// =========================================================================
+import { ACCENT_KEY, ACCENT_PRESETS, DATA_COLLECTIONS } from "../constants.js";
+import { todayISO } from "../utils.js";
+import {
+  store,
+  createEmptyState,
+  stripDemoData,
+  hasRealUserData,
+  normalizeState,
+  saveState,
+  captureSnapshot,
+  restoreUndoSnapshot
+} from "../state.js";
+import { getUpcomingAlerts } from "../selectors.js";
+import {
+  openModal,
+  closeModal,
+  openConfirmModal,
+  showToast,
+  applyAccent
+} from "../ui.js";
+
+let renderFn = () => {};
+export function registerSettingsRender(fn) {
+  if (typeof fn === "function") renderFn = fn;
+}
+
+export function setInsightsMonth(m) {
+  store.insightsMonth = /^\d{4}-\d{2}$/.test(m || "") ? m : todayISO().slice(0, 7);
+  renderFn();
+}
+
+export function setInsightsScope(sc) {
+  store.insightsScope = sc;
+  renderFn();
+}
+
+// --- Appearance & Accent Color ---
+export function setAccentColor(key) {
+  localStorage.setItem(ACCENT_KEY, key);
+  applyAccent(key);
+  openAppearanceModal();
+}
+
+async function sendLocalNotification(title, body) {
+  if (!("Notification" in window) || Notification.permission !== "granted") return false;
+  try {
+    if ("serviceWorker" in navigator) {
+      const reg = await navigator.serviceWorker.ready;
+      if (reg && reg.showNotification) {
+        await reg.showNotification(title, { body, tag: "lifeos-daily-report", renotify: true });
+        return true;
+      }
+    }
+    new Notification(title, { body });
+    return true;
+  } catch (e) {
+    try { new Notification(title, { body }); return true; } catch (e2) { return false; }
+  }
+}
+
+export function checkBrowserNotifications() {
+  if (!("Notification" in window) || Notification.permission !== "granted") return;
+  const alerts = getUpcomingAlerts();
+  const key = "lifeos_notified_v3_" + todayISO();
+  if (alerts.length && !localStorage.getItem(key)) {
+    alerts.slice(0, 4).forEach(al => {
+      new Notification("LifeOS — Напоминание", { body: `${al.title}: ${al.text} (${al.amount})` });
+    });
+    localStorage.setItem(key, "1");
+  }
+}
+
+export async function requestNotifPermission() {
+  if (!("Notification" in window)) {
+    showToast("Браузер не поддерживает уведомления.", { type: "error" });
+    return;
+  }
+  const res = await Notification.requestPermission();
+  if (res === "granted") {
+    checkBrowserNotifications();
+    renderFn();
+    showToast("Уведомления включены!", { type: "success" });
+  } else {
+    showToast("Разрешение на уведомления не выдано.", { type: "warn" });
+  }
+}
+
+export function checkDailyReportReminder() {
+  const state = store.state;
+  const enabled = Boolean(state.settings && state.settings.dailyReminderEnabled);
+  if (!enabled) return;
+  if (!("Notification" in window) || Notification.permission !== "granted") return;
+  const remTime = (state.settings && state.settings.dailyReminderTime) || "21:00";
+  const [rh, rm] = remTime.split(":").map(Number);
+  const now = new Date();
+  const nowMin = now.getHours() * 60 + now.getMinutes();
+  const targetMin = rh * 60 + rm;
+  const t = todayISO();
+  const notifKey = "lifeos_daily_report_notified_" + t;
+  if (localStorage.getItem(notifKey)) return;
+  if (nowMin >= targetMin) {
+    const ch = state.dailyCheckins && state.dailyCheckins[t];
+    const alreadyRated = ch && (ch.rating > 0 || (ch.note && ch.note.trim()));
+    if (!alreadyRated) {
+      sendLocalNotification("LifeOS — Отчёт за день", "Пора отметить привычки, записать сон и оценить сегодняшний день!");
+      localStorage.setItem(notifKey, "1");
+    }
+  }
+}
+
+export async function saveDailyReminderSettings() {
+  const enabled = document.getElementById("rem-enabled")?.checked || false;
+  const time = document.getElementById("rem-time")?.value || "21:00";
+  if (enabled && "Notification" in window && Notification.permission !== "granted") {
+    const res = await Notification.requestPermission();
+    if (res !== "granted") {
+      showToast("Разрешите уведомления в настройках браузера, чтобы напоминания приходили.", { type: "warn" });
+    }
+  }
+  store.state.settings.dailyReminderEnabled = enabled;
+  store.state.settings.dailyReminderTime = time;
+  store.state.settingsUpdatedAt = Date.now();
+  saveState();
+  checkDailyReportReminder();
+  openAppearanceModal();
+}
+
+export async function testDailyReminder() {
+  if (!("Notification" in window)) {
+    showToast("Браузер не поддерживает уведомления.", { type: "error" });
+    return;
+  }
+  if (Notification.permission !== "granted") {
+    const res = await Notification.requestPermission();
+    if (res !== "granted") {
+      showToast("Нет разрешения на уведомления.", { type: "warn" });
+      return;
+    }
+  }
+  const ok = await sendLocalNotification("LifeOS — Тест отчёта за день", "Уведомления работают! Не забудь оценить сегодняшний день.");
+  if (ok) showToast("Тестовое уведомление отправлено", { type: "success", duration: 2800 });
+  else showToast("Не удалось показать уведомление — проверь настройки уведомлений для браузера.", { type: "error" });
+}
+
+export function openAppearanceModal() {
+  const curAccent = localStorage.getItem(ACCENT_KEY) || "indigo";
+  const isDark = document.documentElement.dataset.theme === "dark";
+  const remEnabled = Boolean(store.state.settings && store.state.settings.dailyReminderEnabled);
+  const remTime = (store.state.settings && store.state.settings.dailyReminderTime) || "21:00";
+  const perm = ("Notification" in window) ? Notification.permission : "unsupported";
+
+  openModal(`
+    <div class="modal-header">
+      <h3 class="modal-title">🎨 Внешний вид и уведомления</h3>
+      <button class="modal-close" onclick="closeModal()" aria-label="Закрыть">×</button>
+    </div>
+    <div class="field">
+      <label>Тема оформления</label>
+      <div style="display:flex;gap:8px;">
+        <button type="button" class="btn ${isDark ? "btn-primary" : ""}" style="flex:1;" onclick="if(document.documentElement.dataset.theme!=='dark') toggleTheme(); openAppearanceModal();">🌙 Тёмная</button>
+        <button type="button" class="btn ${!isDark ? "btn-primary" : ""}" style="flex:1;" onclick="if(document.documentElement.dataset.theme==='dark') toggleTheme(); openAppearanceModal();">☀️ Светлая</button>
+      </div>
+    </div>
+    <div class="field">
+      <label>Акцентный цвет</label>
+      <div class="swatch-row">
+        ${Object.entries(ACCENT_PRESETS).map(([k, p]) => `
+          <button type="button" class="swatch-btn ${curAccent === k ? "active" : ""}" style="background:${isDark ? p.dark : p.light};" title="${p.name}" aria-label="${p.name}" onclick="setAccentColor('${k}')">
+            ${curAccent === k ? "✓" : ""}
+          </button>
+        `).join("")}
+      </div>
+    </div>
+    <div style="margin-top:16px;padding-top:14px;border-top:1px solid var(--border);">
+      <div style="font-weight:600;margin-bottom:8px;">🔔 Напоминание об отчёте за день</div>
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:10px;">
+        <label style="margin:0;display:flex;align-items:center;gap:8px;color:var(--text);cursor:pointer;">
+          <input type="checkbox" id="rem-enabled" style="width:auto;" ${remEnabled ? "checked" : ""} onchange="saveDailyReminderSettings()" />
+          <span>Напоминать каждый день</span>
+        </label>
+        <input type="time" id="rem-time" value="${remTime}" style="width:auto;" onchange="saveDailyReminderSettings()" />
+      </div>
+      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+        <button type="button" class="btn btn-sm" onclick="testDailyReminder()">🔔 Тест уведомления</button>
+        <span class="text-muted" style="font-size:11.5px;">Статус браузера: <b>${perm === "granted" ? "Разрешено" : perm === "denied" ? "Заблокировано" : "Не запрошено"}</b></span>
+      </div>
+      <div class="text-muted" style="font-size:11.5px;margin-top:8px;line-height:1.4;">
+        Срабатывает после выбранного времени, если отчёт за день ещё не заполнен (пока приложение открыто или при его открытии).
+      </div>
+    </div>
+  `);
+}
+
+// --- Backup, Import & Reset ---
+export function openBackupModal() {
+  openModal(`
+    <div class="modal-header">
+      <h3 class="modal-title">💾 Резервная копия (JSON)</h3>
+      <button class="modal-close" onclick="closeModal()" aria-label="Закрыть">×</button>
+    </div>
+    <p style="margin-top:0;color:var(--text-muted);font-size:13px;">Можно скачать все данные в файл или восстановить из бэкапа.</p>
+    <div class="stack" style="gap:10px;">
+      <button class="btn btn-primary" onclick="exportJSON()">⬇️ Скачать бэкап (JSON)</button>
+      <button class="btn" onclick="exportTransactionsCSV(false)">📊 Экспорт операций (CSV для Excel)</button>
+      <div>
+        <label>Восстановить из файла JSON</label>
+        <input type="file" accept=".json" onchange="importJSON(event)" />
+      </div>
+      <button class="btn btn-danger" onclick="resetDemoData()">🗑️ Очистить все данные</button>
+    </div>
+  `);
+}
+
+export function exportJSON() {
+  const blob = new Blob([JSON.stringify(store.state, null, 2)], { type: "application/json" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `lifeos-backup-${todayISO()}.json`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  showToast("Резервная копия JSON скачана", { type: "success", duration: 2800 });
+}
+
+export function importJSON(e) {
+  const input = e.target;
+  const file = input.files && input.files[0];
+  if (!file) return;
+  input.value = "";
+
+  openConfirmModal({
+    title: "Восстановить из JSON?",
+    message: `Текущие данные будут заменены данными из файла «${file.name}». После восстановления можно отменить замену.`,
+    confirmText: "Восстановить",
+    danger: true,
+    onConfirm: () => {
+      const reader = new FileReader();
+      reader.onload = () => {
+        try {
+          const parsed = JSON.parse(reader.result);
+          if (!parsed.settings || !Array.isArray(parsed.accounts)) {
+            throw new Error("Неверный формат файла");
+          }
+          const snap = captureSnapshot();
+          const now = Date.now();
+          const next = normalizeState(parsed);
+          const deletedIds = { ...(store.state.deletedIds || {}), ...(next.deletedIds || {}) };
+          DATA_COLLECTIONS.forEach(k => {
+            const nextIds = new Set((next[k] || []).map(item => item.id));
+            (store.state[k] || []).forEach(oldItem => {
+              if (oldItem && oldItem.id && !nextIds.has(oldItem.id)) {
+                deletedIds[oldItem.id] = now;
+              }
+            });
+            (next[k] || []).forEach(item => {
+              item.updatedAt = Math.max(item.updatedAt || 0, now);
+              if (k === "habits" && item.logs) {
+                if (!item.logUpdatedAt || typeof item.logUpdatedAt !== "object") item.logUpdatedAt = {};
+                Object.keys(item.logs).forEach(d => {
+                  item.logUpdatedAt[d] = Math.max(item.logUpdatedAt[d] || 0, now);
+                });
+              }
+            });
+          });
+          next.deletedIds = deletedIds;
+          next.isDemo = false;
+          next.settingsUpdatedAt = now;
+          store.state = next;
+          saveState();
+          showToast("Данные успешно восстановлены из JSON", {
+            type: "success",
+            undo: () => restoreUndoSnapshot(snap)
+          });
+        } catch (err) {
+          showToast("Ошибка импорта: " + err.message, { type: "error" });
+        }
+      };
+      reader.onerror = () => {
+        showToast("Не удалось прочитать файл.", { type: "error" });
+      };
+      reader.readAsText(file);
+    }
+  });
+}
+
+export function clearDemoNow() {
+  const snap = captureSnapshot();
+  if (hasRealUserData(store.state)) {
+    store.state = stripDemoData(store.state);
+    saveState(true);
+  } else {
+    store.state = createEmptyState(store.state.settings);
+    saveState(false);
+  }
+  showToast("Демо-данные очищены", {
+    type: "info",
+    undo: () => restoreUndoSnapshot(snap)
+  });
+}
+
+export function resetDemoData() {
+  openConfirmModal({
+    title: "Очистить все данные?",
+    message: "Все счета, операции, привычки, тренировки, замеры и записи сна будут удалены. Вы сможете отменить это действие сразу после очистки.",
+    confirmText: "Очистить всё",
+    danger: true,
+    onConfirm: () => {
+      const snap = captureSnapshot();
+      const now = Date.now();
+      const deletedIds = { ...(store.state.deletedIds || {}) };
+      DATA_COLLECTIONS.forEach(k => {
+        (store.state[k] || []).forEach(item => {
+          if (item && item.id) deletedIds[item.id] = now;
+        });
+      });
+      const clearedCheckins = {};
+      Object.keys(store.state.dailyCheckins || {}).forEach(d => {
+        clearedCheckins[d] = { rating: 0, note: "", updatedAt: now };
+      });
+      const cleanSettings = { ...(store.state.settings || {}), defaultAccountId: "" };
+      const next = createEmptyState(cleanSettings);
+      next.deletedIds = deletedIds;
+      next.dailyCheckins = clearedCheckins;
+      next.settingsUpdatedAt = now;
+      next.updatedAt = now;
+      store.state = next;
+      saveState();
+      showToast("Все данные очищены", {
+        type: "info",
+        undo: () => restoreUndoSnapshot(snap)
+      });
+    }
+  });
+}
