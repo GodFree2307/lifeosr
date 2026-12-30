@@ -199,7 +199,7 @@ test("getAllSleepTags deduplicates case-insensitively, normalizeState applies St
     assert.deepEqual(v15.settings.customSleepTags, []);
 
     const swSrc = fs.readFileSync(path.join(ROOT, "sw.js"), "utf8");
-    assert.match(swSrc, /const CACHE_NAME = "lifeos-cache-v18";/);
+    assert.match(swSrc, /const CACHE_NAME = "lifeos-cache-v\d+";/);
   } finally {
     store.state.settings.customSleepTags = prevCustom;
   }

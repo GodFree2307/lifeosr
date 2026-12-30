@@ -278,7 +278,50 @@ export function getUpcomingAlerts() {
   return alerts;
 }
 
+// --- Habits Pro Selectors (S3.1–S3.4) ---
+export function getHabitWeeklyTarget(habit) {
+  const raw = Number(habit?.weeklyTarget);
+  if (!Number.isFinite(raw) || raw < 1) return 3;
+  return Math.min(7, Math.max(1, Math.round(raw)));
+}
+
+export function getHabitTimeOfDay(habit) {
+  const t = habit?.timeOfDay;
+  return (t === "morning" || t === "day" || t === "evening") ? t : "any";
+}
+
+function sortHabitsList(list) {
+  return [...(list || [])].sort((a, b) => {
+    const ao = Number.isFinite(Number(a?.order)) ? Number(a.order) : Number.MAX_SAFE_INTEGER;
+    const bo = Number.isFinite(Number(b?.order)) ? Number(b.order) : Number.MAX_SAFE_INTEGER;
+    if (ao !== bo) return ao - bo;
+    return (a?.createdAt || 0) - (b?.createdAt || 0);
+  });
+}
+
+export function getActiveHabits(habits = store.state.habits) {
+  return sortHabitsList((habits || []).filter(h => h && !h.archived));
+}
+
+export function getArchivedHabits(habits = store.state.habits) {
+  return sortHabitsList((habits || []).filter(h => h && Boolean(h.archived)));
+}
+
+export function getHabitWeekProgress(habit, refIso = todayISO()) {
+  const weekStart = getWeekStartISO(refIso);
+  const weekEnd = offsetISO(6, weekStart);
+  let done = 0;
+  for (let i = 0; i < 7; i++) {
+    const iso = offsetISO(i, weekStart);
+    if (isHabitDone(habit, iso)) done++;
+  }
+  const target = getHabitWeeklyTarget(habit);
+  return { done, target, met: done >= target, weekStart, weekEnd };
+}
+
 export function isHabitScheduled(habit, isoDate) {
+  if (!habit) return false;
+  if (habit.scheduleType === "weekly") return true;
   if (habit.scheduleType === "cycle") {
     const on = Math.max(1, Number(habit.cycleOn) || 2);
     const off = Math.max(1, Number(habit.cycleOff) || 2);
@@ -293,17 +336,30 @@ export function isHabitScheduled(habit, isoDate) {
 }
 
 export function isHabitDone(habit, isoDate) {
-  const val = (habit.logs && habit.logs[isoDate]) || 0;
-  if (habit.type === "counter") return val >= (habit.target || 1);
+  const val = (habit && habit.logs && habit.logs[isoDate]) || 0;
+  if (habit && habit.type === "counter") return val >= (habit.target || 1);
   return Boolean(val);
 }
 
-export function getHabitStreak(habit) {
+export function getHabitStreak(habit, refIso = todayISO()) {
+  if (!habit) return 0;
+  if (habit.scheduleType === "weekly") {
+    const thisWeek = getHabitWeekProgress(habit, refIso);
+    let cursor = thisWeek.met ? thisWeek.weekStart : offsetISO(-7, thisWeek.weekStart);
+    let streak = 0;
+    for (let i = 0; i < 520; i++) {
+      if (getHabitWeekProgress(habit, cursor).met) {
+        streak++;
+        cursor = offsetISO(-7, cursor);
+      } else {
+        break;
+      }
+    }
+    return streak;
+  }
   let streak = 0;
   for (let i = 0; i < 365; i++) {
-    const d = new Date();
-    d.setDate(d.getDate() - i);
-    const iso = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+    const iso = offsetISO(-i, refIso);
     const scheduled = isHabitScheduled(habit, iso);
     const done = isHabitDone(habit, iso);
     if (done) streak++;
@@ -315,18 +371,41 @@ export function getHabitStreak(habit) {
   return streak;
 }
 
-export function getHabitBestStreak(habit) {
-  const t = todayISO();
+export function getHabitBestStreak(habit, refIso = todayISO()) {
+  if (!habit) return 0;
   const doneDates = Object.keys(habit.logs || {})
-    .filter(k => /^\d{4}-\d{2}-\d{2}$/.test(k) && k <= t && isHabitDone(habit, k))
+    .filter(k => /^\d{4}-\d{2}-\d{2}$/.test(k) && k <= refIso && isHabitDone(habit, k))
     .sort();
   if (!doneDates.length) return 0;
 
-  const minBound = offsetISO(-1095, t);
-  let startIso = doneDates[0] < minBound ? minBound : doneDates[0];
+  if (habit.scheduleType === "weekly") {
+    const target = getHabitWeeklyTarget(habit);
+    const weekCounts = {};
+    doneDates.forEach(d => {
+      const wk = getWeekStartISO(d);
+      weekCounts[wk] = (weekCounts[wk] || 0) + 1;
+    });
+    const endWk = getWeekStartISO(refIso);
+    let cursor = getWeekStartISO(doneDates[0]);
+    let best = 0;
+    let cur = 0;
+    for (let i = 0; i < 520 && cursor <= endWk; i++) {
+      if ((weekCounts[cursor] || 0) >= target) {
+        cur++;
+        if (cur > best) best = cur;
+      } else {
+        cur = 0;
+      }
+      cursor = offsetISO(7, cursor);
+    }
+    return Math.max(best, getHabitStreak(habit, refIso));
+  }
+
+  const minBound = offsetISO(-1095, refIso);
+  const startIso = doneDates[0] < minBound ? minBound : doneDates[0];
   let best = 0;
   let cur = 0;
-  const totalDays = Math.min(1095, Math.max(0, diffDaysISO(t, startIso)));
+  const totalDays = Math.min(1095, Math.max(0, diffDaysISO(refIso, startIso)));
 
   for (let i = 0; i <= totalDays; i++) {
     const iso = offsetISO(i, startIso);
@@ -337,15 +416,34 @@ export function getHabitBestStreak(habit) {
       cur = 0;
     }
   }
-  return Math.max(best, getHabitStreak(habit));
+  return Math.max(best, getHabitStreak(habit, refIso));
 }
 
-export function getHabit30dRate(habit) {
+export function getHabitPeriodRate(habit, daysCount = 30, refIso = todayISO()) {
+  if (!habit) return { done: 0, scheduled: 0, pct: 0 };
   const createdISO = habit.createdAt ? dateToLocalISO(habit.createdAt) : "";
+  if (habit.scheduleType === "weekly") {
+    let activeDays = 0;
+    let done = 0;
+    for (let i = 0; i < daysCount; i++) {
+      const iso = offsetISO(-i, refIso);
+      const hasLog = Boolean(habit.logs && habit.logs[iso]);
+      if (createdISO && iso < createdISO && !hasLog) continue;
+      activeDays++;
+      if (isHabitDone(habit, iso)) done++;
+    }
+    if (activeDays === 0) return { done: 0, scheduled: 0, pct: 0 };
+    const target = getHabitWeeklyTarget(habit);
+    const scheduled = activeDays >= 7
+      ? Math.max(1, Math.round(activeDays / 7) * target)
+      : Math.min(target, Math.max(1, Math.ceil((activeDays / 7) * target)));
+    const pct = Math.min(100, Math.round((done / scheduled) * 100));
+    return { done, scheduled, pct };
+  }
   let scheduled = 0;
   let done = 0;
-  for (let i = 0; i < 30; i++) {
-    const iso = offsetISO(-i);
+  for (let i = 0; i < daysCount; i++) {
+    const iso = offsetISO(-i, refIso);
     if (createdISO && iso < createdISO && !(habit.logs && habit.logs[iso])) continue;
     if (isHabitScheduled(habit, iso)) {
       scheduled++;
@@ -353,6 +451,78 @@ export function getHabit30dRate(habit) {
     }
   }
   return { done, scheduled, pct: scheduled ? Math.round((done / scheduled) * 100) : 0 };
+}
+
+export function getHabit30dRate(habit, refIso = todayISO()) {
+  return getHabitPeriodRate(habit, 30, refIso);
+}
+
+export function getHabit90dRate(habit, refIso = todayISO()) {
+  return getHabitPeriodRate(habit, 90, refIso);
+}
+
+export function getDayHabitCompletion(habits, iso) {
+  let scheduled = 0;
+  let done = 0;
+  (habits || []).filter(h => h && !h.archived).forEach(h => {
+    if (h.scheduleType === "weekly") {
+      if (isHabitDone(h, iso)) {
+        scheduled++;
+        done++;
+      }
+      return;
+    }
+    if (isHabitScheduled(h, iso)) {
+      scheduled++;
+      if (isHabitDone(h, iso)) done++;
+    }
+  });
+  return { done, scheduled, pct: scheduled ? Math.round((done / scheduled) * 100) : 0 };
+}
+
+export function getHabitsPeriodCompletion(habits, startIso, endIso, refIso = todayISO()) {
+  const effEnd = endIso > refIso ? refIso : endIso;
+  if (!startIso || !effEnd || effEnd < startIso) return { done: 0, scheduled: 0, pct: 0 };
+  const active = (habits || []).filter(h => h && !h.archived);
+  const spanDays = diffDaysISO(effEnd, startIso) + 1;
+  let totalSched = 0;
+  let totalDone = 0;
+  active.forEach(h => {
+    const createdISO = h.createdAt ? dateToLocalISO(h.createdAt) : "";
+    if (h.scheduleType === "weekly") {
+      let activeDays = 0;
+      let done = 0;
+      for (let i = 0; i < spanDays; i++) {
+        const iso = offsetISO(i, startIso);
+        const hasLog = Boolean(h.logs && h.logs[iso]);
+        if (createdISO && iso < createdISO && !hasLog) continue;
+        activeDays++;
+        if (isHabitDone(h, iso)) done++;
+      }
+      if (activeDays > 0) {
+        const target = getHabitWeeklyTarget(h);
+        const expected = activeDays >= 7
+          ? Math.max(1, Math.round((activeDays / 7) * target))
+          : Math.min(target, Math.max(1, Math.ceil((activeDays / 7) * target)));
+        totalSched += expected;
+        totalDone += Math.min(done, expected);
+      }
+      return;
+    }
+    for (let i = 0; i < spanDays; i++) {
+      const iso = offsetISO(i, startIso);
+      if (createdISO && iso < createdISO && !(h.logs && h.logs[iso])) continue;
+      if (isHabitScheduled(h, iso)) {
+        totalSched++;
+        if (isHabitDone(h, iso)) totalDone++;
+      }
+    }
+  });
+  return {
+    done: totalDone,
+    scheduled: totalSched,
+    pct: totalSched > 0 ? Math.round((totalDone / totalSched) * 100) : 0
+  };
 }
 
 export function getTotalsInBase() {
@@ -1072,5 +1242,294 @@ export function getSleepDebt7d(refIso = todayISO()) {
     balanceMin: Math.round(balance),
     avgMin: logs.length ? Math.round(durSum / logs.length) : 0,
     targetMin
+  };
+}
+
+// --- Stage 9: Cross-Analytics 2.0 Selectors (S6.1–S6.4) ---
+export function getMonthRangeISO(yyyyMm = todayISO().slice(0, 7)) {
+  const m = /^\d{4}-\d{2}$/.test(yyyyMm || "") ? yyyyMm : todayISO().slice(0, 7);
+  const [yr, mo] = m.split("-").map(Number);
+  const lastDay = new Date(yr, mo, 0).getDate();
+  return { startIso: `${m}-01`, endIso: `${m}-${String(lastDay).padStart(2, "0")}` };
+}
+
+export function getPeriodReviewMetrics(startIso, endIso, refIso = todayISO()) {
+  const state = store.state;
+  const base = state.settings.baseCurrency;
+  const txs = (state.transactions || []).filter(tx => tx.date >= startIso && tx.date <= endIso);
+  let inc = 0;
+  let exp = 0;
+  const catMap = {};
+  let largestExpense = null;
+
+  txs.forEach(tx => {
+    const v = convertAmount(tx.amount, tx.currency, base);
+    if (tx.type === "income") {
+      inc += v;
+    } else if (tx.type === "expense") {
+      exp += v;
+      const cat = (tx.category || "Без категории").trim() || "Без категории";
+      catMap[cat] = (catMap[cat] || 0) + v;
+      if (!largestExpense || v > largestExpense.amountBase) {
+        largestExpense = {
+          amountBase: roundMoney(v),
+          category: cat,
+          date: tx.date,
+          note: (tx.note || "").trim()
+        };
+      }
+    }
+  });
+  inc = roundMoney(inc);
+  exp = roundMoney(exp);
+  const sav = roundMoney(inc - exp);
+  const savRate = inc > 0 ? Math.round((sav / inc) * 100) : 0;
+  const topCategories = Object.entries(catMap)
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 3)
+    .map(([category, amount]) => ({
+      category,
+      amount: roundMoney(amount),
+      pct: exp > 0 ? Math.round((amount / exp) * 100) : 0
+    }));
+
+  const hab = getHabitsPeriodCompletion(getActiveHabits(state.habits), startIso, endIso, refIso);
+
+  const sleepLogs = (state.sleepLogs || []).filter(s => s.date >= startIso && s.date <= endIso);
+  const targetMin = getSleepTargetMin();
+  let sleepDurSum = 0;
+  let sleepNormNights = 0;
+  let sleepQSum = 0;
+  let sleepQCount = 0;
+  sleepLogs.forEach(s => {
+    const dur = calcSleepDurationMin(s.bedtime, s.waketime);
+    sleepDurSum += dur;
+    if (dur >= targetMin) sleepNormNights++;
+    if (s.quality) {
+      sleepQSum += Number(s.quality);
+      sleepQCount++;
+    }
+  });
+  const sleepNights = sleepLogs.length;
+  const avgSleepMin = sleepNights ? sleepDurSum / sleepNights : 0;
+  const sleepNormPct = sleepNights ? Math.round((sleepNormNights / sleepNights) * 100) : 0;
+  const avgSleepQ = sleepQCount ? roundMoney(sleepQSum / sleepQCount) : null;
+
+  const workouts = (state.workouts || []).filter(w => w.date >= startIso && w.date <= endIso);
+  const workoutsCount = workouts.length;
+  const tonnageKg = roundMoney(workouts.reduce((sum, w) => {
+    return sum + (w.exercises || []).reduce((es, e) => es + calcExerciseMetrics(e).tonnage, 0);
+  }, 0));
+
+  const bodyEntries = (state.bodyMetrics || [])
+    .filter(bm => bm.date >= startIso && bm.date <= endIso && Number(bm.weight) > 0)
+    .sort((a, b) => a.date.localeCompare(b.date) || (a.updatedAt || 0) - (b.updatedAt || 0));
+  const weightDelta = bodyEntries.length >= 2
+    ? roundMoney(Number(bodyEntries[bodyEntries.length - 1].weight) - Number(bodyEntries[0].weight))
+    : null;
+
+  const checkins = Object.entries(state.dailyCheckins || {})
+    .filter(([d, c]) => d >= startIso && d <= endIso && c && Number(c.rating) > 0)
+    .sort((a, b) => Number(b[1].rating) - Number(a[1].rating) || b[0].localeCompare(a[0]));
+  const ratedDays = checkins.length;
+  const avgRating = ratedDays
+    ? roundMoney(checkins.reduce((s, [_, c]) => s + Number(c.rating), 0) / ratedDays)
+    : null;
+  const bestDay = ratedDays ? checkins[0] : null;
+
+  return {
+    base,
+    startIso,
+    endIso,
+    inc,
+    exp,
+    sav,
+    savRate,
+    topCategories,
+    largestExpense,
+    habitDone: hab.done,
+    habitSched: hab.scheduled,
+    habitPct: hab.pct,
+    sleepNights,
+    avgSleepMin,
+    sleepNormNights,
+    sleepNormPct,
+    avgSleepQ,
+    workoutsCount,
+    tonnageKg,
+    weightDelta,
+    ratedDays,
+    avgRating,
+    bestDay
+  };
+}
+
+function computeReviewDeltas(cur, prev) {
+  return {
+    incDelta: roundMoney(cur.inc - prev.inc),
+    expDelta: roundMoney(cur.exp - prev.exp),
+    savDelta: roundMoney(cur.sav - prev.sav),
+    habitPctDelta: (cur.habitSched > 0 && prev.habitSched > 0) ? (cur.habitPct - prev.habitPct) : null,
+    sleepMinDelta: (cur.sleepNights > 0 && prev.sleepNights > 0) ? Math.round(cur.avgSleepMin - prev.avgSleepMin) : null,
+    workoutsDelta: cur.workoutsCount - prev.workoutsCount,
+    ratingDelta: (cur.avgRating !== null && prev.avgRating !== null) ? roundMoney(cur.avgRating - prev.avgRating) : null
+  };
+}
+
+export function getMonthlyReviewWithMoM(monthStr = todayISO().slice(0, 7), refIso = todayISO()) {
+  const m = /^\d{4}-\d{2}$/.test(monthStr || "") ? monthStr : todayISO().slice(0, 7);
+  const pm = prevMonthISO(m);
+  const curRange = getMonthRangeISO(m);
+  const prevRange = getMonthRangeISO(pm);
+  const cur = getPeriodReviewMetrics(curRange.startIso, curRange.endIso, refIso);
+  const prev = getPeriodReviewMetrics(prevRange.startIso, prevRange.endIso, refIso);
+  return { month: m, prevMonth: pm, cur, prev, deltas: computeReviewDeltas(cur, prev) };
+}
+
+export function getWeeklyReviewWithWoW(weekStartIso = "", refIso = todayISO()) {
+  const wkStart = getWeekStartISO(weekStartIso || refIso);
+  const wkEnd = offsetISO(6, wkStart);
+  const prevStart = offsetISO(-7, wkStart);
+  const prevEnd = offsetISO(-1, wkStart);
+  const cur = getPeriodReviewMetrics(wkStart, wkEnd, refIso);
+  const prev = getPeriodReviewMetrics(prevStart, prevEnd, refIso);
+  return { weekStart: wkStart, weekEnd: wkEnd, prevStart, prevEnd, cur, prev, deltas: computeReviewDeltas(cur, prev) };
+}
+
+export function getWeekdayPatterns(startIso = null, endIso = null) {
+  const base = store.state.settings.baseCurrency;
+  const inRange = (d) => !startIso || !endIso || (d >= startIso && d <= endIso);
+  const labels = { 1: "Пн", 2: "Вт", 3: "Ср", 4: "Чт", 5: "Пт", 6: "Сб", 0: "Вс" };
+  const order = [1, 2, 3, 4, 5, 6, 0];
+  const buckets = {};
+  order.forEach(dow => {
+    buckets[dow] = { dow, label: labels[dow], sleepSum: 0, sleepCount: 0, ratingSum: 0, ratingCount: 0, expByDate: {} };
+  });
+
+  (store.state.sleepLogs || []).forEach(s => {
+    if (!s?.date || !inRange(s.date)) return;
+    const dow = new Date(s.date + "T00:00:00").getDay();
+    buckets[dow].sleepSum += calcSleepDurationMin(s.bedtime, s.waketime);
+    buckets[dow].sleepCount++;
+  });
+
+  Object.entries(store.state.dailyCheckins || {}).forEach(([d, c]) => {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(d) || !inRange(d) || !c || !(Number(c.rating) > 0)) return;
+    const dow = new Date(d + "T00:00:00").getDay();
+    buckets[dow].ratingSum += Number(c.rating);
+    buckets[dow].ratingCount++;
+  });
+
+  (store.state.transactions || []).forEach(tx => {
+    if (tx.type !== "expense" || !tx?.date || !inRange(tx.date)) return;
+    const dow = new Date(tx.date + "T00:00:00").getDay();
+    const v = convertAmount(tx.amount, tx.currency, base);
+    buckets[dow].expByDate[tx.date] = (buckets[dow].expByDate[tx.date] || 0) + v;
+  });
+
+  const days = order.map(dow => {
+    const b = buckets[dow];
+    const expVals = Object.values(b.expByDate);
+    const expDaysCount = expVals.length;
+    const avgExp = expDaysCount ? roundMoney(expVals.reduce((s, v) => s + v, 0) / expDaysCount) : null;
+    return {
+      dow,
+      label: b.label,
+      avgSleepMin: b.sleepCount ? Math.round(b.sleepSum / b.sleepCount) : null,
+      sleepCount: b.sleepCount,
+      avgRating: b.ratingCount ? roundMoney(b.ratingSum / b.ratingCount) : null,
+      ratingCount: b.ratingCount,
+      avgExp,
+      expDaysCount
+    };
+  });
+
+  const hasAnyData = days.some(d => d.sleepCount > 0 || d.ratingCount > 0 || d.expDaysCount > 0);
+  const sleepDays = days.filter(d => d.avgSleepMin !== null);
+  const moodDays = days.filter(d => d.avgRating !== null);
+  const expDays = days.filter(d => d.avgExp !== null && d.avgExp > 0);
+
+  return {
+    base,
+    days,
+    hasAnyData,
+    highlights: {
+      worstSleepDay: sleepDays.length >= 2 ? [...sleepDays].sort((a, b) => a.avgSleepMin - b.avgSleepMin)[0] : null,
+      bestMoodDay: moodDays.length >= 2 ? [...moodDays].sort((a, b) => b.avgRating - a.avgRating)[0] : null,
+      topSpendDay: expDays.length >= 2 ? [...expDays].sort((a, b) => b.avgExp - a.avgExp)[0] : null
+    }
+  };
+}
+
+export function getLifeBalanceIndex(startIso, endIso, refIso = todayISO()) {
+  const m = getPeriodReviewMetrics(startIso, endIso, refIso);
+  const effEnd = endIso > refIso ? refIso : endIso;
+  const activePeriodDays = effEnd >= startIso ? (diffDaysISO(effEnd, startIso) + 1) : 1;
+
+  // Axis 1: Finance (0..25)
+  const hasFinData = m.inc > 0 || m.exp > 0;
+  const budgets = store.state.budgets || [];
+  let finScore = 0;
+  let finDetail = "Нет операций за период";
+  if (hasFinData) {
+    if (budgets.length > 0) {
+      const savSub = m.inc > 0 ? Math.max(0, Math.min(15, Math.round((m.savRate / 20) * 15))) : 0;
+      const spentByCat = {};
+      (store.state.transactions || []).forEach(tx => {
+        if (tx.type !== "expense" || tx.date < startIso || tx.date > endIso) return;
+        const cat = (tx.category || "").trim().toLowerCase();
+        spentByCat[cat] = (spentByCat[cat] || 0) + convertAmount(tx.amount, tx.currency, m.base);
+      });
+      const scale = activePeriodDays < 25 ? Math.min(1, activePeriodDays / 30) : 1;
+      let within = 0;
+      budgets.forEach(b => {
+        const limit = convertAmount(b.limit, b.currency || m.base, m.base) * scale;
+        const spent = spentByCat[(b.category || "").trim().toLowerCase()] || 0;
+        if (spent <= limit) within++;
+      });
+      const budgetSub = Math.round((within / budgets.length) * 10);
+      finScore = savSub + budgetSub;
+      finDetail = `Сбережения ${m.savRate}% • лимиты ${within}/${budgets.length}`;
+    } else {
+      finScore = m.inc > 0 ? Math.max(0, Math.min(25, Math.round((m.savRate / 20) * 25))) : 0;
+      finDetail = m.inc > 0 ? `Сбережения ${m.savRate}% (цель 20%)` : "Есть расходы без доходов";
+    }
+  }
+
+  // Axis 2: Habits (0..25)
+  const habScore = m.habitSched > 0 ? Math.round((m.habitPct / 100) * 25) : 0;
+  const habDetail = m.habitSched > 0 ? `${m.habitPct}% (${m.habitDone}/${m.habitSched})` : "Нет запланированных привычек";
+
+  // Axis 3: Sport (0..25)
+  const weeklyTarget = getWeeklyWorkoutTarget();
+  const expectedW = Math.max(1, (activePeriodDays / 7) * weeklyTarget);
+  const sportPct = Math.min(100, Math.round((m.workoutsCount / expectedW) * 100));
+  const sportScore = Math.round((sportPct / 100) * 25);
+  const sportDetail = `${m.workoutsCount} из ~${Math.round(expectedW * 10) / 10} (цель ${weeklyTarget}/нед.)`;
+
+  // Axis 4: Sleep (0..25)
+  const sleepScore = m.sleepNights > 0 ? Math.round((m.sleepNormPct / 100) * 25) : 0;
+  const sleepDetail = m.sleepNights > 0
+    ? `В норме ${m.sleepNormNights}/${m.sleepNights} ночей (${m.sleepNormPct}%)`
+    : "Нет записей сна";
+
+  const total = finScore + habScore + sportScore + sleepScore;
+  const level = total >= 80
+    ? "Отличный баланс"
+    : total >= 60
+      ? "Хороший ритм"
+      : total >= 40
+        ? "Есть точки роста"
+        : "Нужен фокус";
+
+  return {
+    total,
+    level,
+    axes: [
+      { key: "finance", label: "Финансы", score: finScore, max: 25, color: "var(--green)", detail: finDetail },
+      { key: "habits", label: "Привычки", score: habScore, max: 25, color: "var(--accent)", detail: habDetail },
+      { key: "sport", label: "Спорт", score: sportScore, max: 25, color: "var(--cyan)", detail: sportDetail },
+      { key: "sleep", label: "Сон", score: sleepScore, max: 25, color: "var(--amber)", detail: sleepDetail }
+    ]
   };
 }

@@ -1,9 +1,21 @@
 // =========================================================================
-// СТРАНИЦА: КРОСС-АНАЛИТИКА И ИТОГИ МЕСЯЦА
+// СТРАНИЦА: КРОСС-АНАЛИТИКА 2.0, ИТОГИ И ИНДЕКС БАЛАНСА ЖИЗНИ
 // =========================================================================
-import { esc, todayISO, offsetISO, dateToLocalISO, calcSleepDurationMin, fmtDuration } from "../utils.js";
+import { esc, todayISO, offsetISO, calcSleepDurationMin, fmtDuration } from "../utils.js";
 import { store } from "../state.js";
-import { convertAmount, fmtMoney, isHabitScheduled, isHabitDone, getSleepTargetMin } from "../selectors.js";
+import {
+  convertAmount,
+  fmtMoney,
+  isHabitScheduled,
+  isHabitDone,
+  getActiveHabits,
+  getSleepTargetMin,
+  getWeekStartISO,
+  getMonthlyReviewWithMoM,
+  getWeeklyReviewWithWoW,
+  getWeekdayPatterns,
+  getLifeBalanceIndex
+} from "../selectors.js";
 
 export function getSleepThresholdLabels(targetMin = 420) {
   const safeTarget = Math.min(720, Math.max(240, Math.round(Number(targetMin) || 420)));
@@ -21,53 +33,53 @@ export function getSleepThresholdLabels(targetMin = 420) {
   };
 }
 
+function fmtDeltaPill(val, formatted, positiveIsGood = true) {
+  if (val === null || val === undefined || isNaN(val)) return "";
+  if (val === 0) return `<span class="mom-delta flat">0</span>`;
+  const isPos = val > 0;
+  const cls = (isPos && positiveIsGood) || (!isPos && !positiveIsGood) ? "pos" : "neg";
+  return `<span class="mom-delta ${cls}">${isPos ? "▲" : "▼"} ${formatted}</span>`;
+}
+
 export function renderInsights() {
-  const base = store.state.settings.baseCurrency;
-  if (!/^\d{4}-\d{2}$/.test(store.insightsMonth || "")) store.insightsMonth = todayISO().slice(0, 7);
-  const m = store.insightsMonth;
-  const sleepTh = getSleepThresholdLabels(getSleepTargetMin());
-
-  const mTx = store.state.transactions.filter(tx => tx.date.startsWith(m));
-  const mInc = mTx.filter(tx => tx.type === "income").reduce((s, tx) => s + convertAmount(tx.amount, tx.currency, base), 0);
-  const mExp = mTx.filter(tx => tx.type === "expense").reduce((s, tx) => s + convertAmount(tx.amount, tx.currency, base), 0);
-  const mSav = mInc - mExp;
-  const savRate = mInc > 0 ? Math.round((mSav / mInc) * 100) : 0;
-
-  const mSleep = store.state.sleepLogs.filter(s => s.date.startsWith(m));
-  const avgSleepMin = mSleep.length ? mSleep.reduce((s, l) => s + calcSleepDurationMin(l.bedtime, l.waketime), 0) / mSleep.length : 0;
-  const mSleepRated = mSleep.filter(l => l.quality);
-  const avgSleepQ = mSleepRated.length ? (mSleepRated.reduce((s, l) => s + Number(l.quality), 0) / mSleepRated.length).toFixed(1) : null;
-
-  const mWorkouts = store.state.workouts.filter(w => w.date.startsWith(m));
-  const mMetrics = store.state.bodyMetrics.filter(bm => bm.date.startsWith(m)).sort((a, b) => a.date.localeCompare(b.date));
-  const weightDelta = mMetrics.length >= 2 ? (Number(mMetrics[mMetrics.length - 1].weight) - Number(mMetrics[0].weight)).toFixed(1) : null;
-
-  const [yr, mo] = m.split("-").map(Number);
-  const daysInMonth = new Date(yr, mo, 0).getDate();
+  const state = store.state;
+  const base = state.settings.baseCurrency;
   const tIso = todayISO();
-  let totalSched = 0, totalDone = 0;
-  for (let d = 1; d <= daysInMonth; d++) {
-    const iso = `${m}-${String(d).padStart(2, "0")}`;
-    if (iso > tIso) break;
-    const sched = store.state.habits.filter(h => {
-      const createdISO = h.createdAt ? dateToLocalISO(h.createdAt) : "";
-      if (createdISO && iso < createdISO && !(h.logs && h.logs[iso])) return false;
-      return isHabitScheduled(h, iso);
-    });
-    totalSched += sched.length;
-    totalDone += sched.filter(h => isHabitDone(h, iso)).length;
-  }
-  const habitPct = totalSched > 0 ? Math.round((totalDone / totalSched) * 100) : 0;
+  if (!/^\d{4}-\d{2}$/.test(store.insightsMonth || "")) store.insightsMonth = tIso.slice(0, 7);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(store.insightsWeekStart || "")) store.insightsWeekStart = getWeekStartISO(tIso);
+  const periodMode = store.insightsPeriodMode === "week" ? "week" : "month";
+  const isWeek = periodMode === "week";
+  const maxWeekStart = getWeekStartISO(tIso);
 
-  const mCheckins = Object.entries(store.state.dailyCheckins || {})
-    .filter(([d, c]) => d.startsWith(m) && c && c.rating > 0)
-    .sort((a, b) => b[1].rating - a[1].rating || b[0].localeCompare(a[0]));
-  const avgMonthRating = mCheckins.length
-    ? (mCheckins.reduce((s, [_, c]) => s + Number(c.rating), 0) / mCheckins.length).toFixed(2) : null;
-  const bestDay = mCheckins.length ? mCheckins[0] : null;
+  const review = isWeek
+    ? getWeeklyReviewWithWoW(store.insightsWeekStart, tIso)
+    : getMonthlyReviewWithMoM(store.insightsMonth, tIso);
+  const { cur, deltas } = review;
+  const periodStart = cur.startIso;
+  const periodEnd = cur.endIso;
+  const periodLabel = isWeek
+    ? `${review.weekStart.slice(5)} — ${review.weekEnd.slice(5)}`
+    : store.insightsMonth;
+  const cmpHint = isWeek ? "к пред. нед." : "к пред. мес.";
 
-  const checkinsMap = store.state.dailyCheckins || {};
-  const sleepFiltered = store.insightsScope === "month" ? mSleep : store.state.sleepLogs;
+  const scopeStart = store.insightsScope === "month" ? periodStart : null;
+  const scopeEnd = store.insightsScope === "month" ? periodEnd : null;
+  const inScope = (d) => !scopeStart || !scopeEnd || (d >= scopeStart && d <= scopeEnd);
+  const scopeLabel = store.insightsScope === "month" ? periodLabel : "за всё время";
+
+  const balance = getLifeBalanceIndex(periodStart, periodEnd, tIso);
+  const ringR = 46;
+  const ringC = 2 * Math.PI * ringR;
+  const ringOffset = ringC * (1 - Math.max(0, Math.min(100, balance.total)) / 100);
+  const ringColor = balance.total >= 80 ? "var(--green)" : balance.total >= 60 ? "var(--accent)" : balance.total >= 40 ? "var(--amber)" : "var(--red)";
+
+  const dow = getWeekdayPatterns(scopeStart, scopeEnd);
+  const maxDowSleep = Math.max(1, ...dow.days.map(d => d.avgSleepMin || 0));
+  const maxDowExp = Math.max(1, ...dow.days.map(d => d.avgExp || 0));
+
+  const sleepTh = getSleepThresholdLabels(getSleepTargetMin());
+  const checkinsMap = state.dailyCheckins || {};
+  const sleepFiltered = (state.sleepLogs || []).filter(s => inScope(s.date));
   const sleepBuckets = {
     low: { label: `Недосып (< ${sleepTh.warnLabel})`, ratings: [], color: "var(--red)" },
     mid: { label: `Средне (${sleepTh.warnLabel}–${sleepTh.targetLabel})`, ratings: [], color: "var(--amber)" },
@@ -110,14 +122,14 @@ export function renderInsights() {
   }
 
   const ratedDates = Object.entries(checkinsMap)
-    .filter(([d, c]) => c && c.rating > 0 && (store.insightsScope === "all" || d.startsWith(m)));
+    .filter(([d, c]) => c && c.rating > 0 && inScope(d));
 
-  const habitCorrs = store.state.habits.map(h => {
+  const habitCorrs = getActiveHabits(state.habits).map(h => {
     const doneRatings = [];
     const missRatings = [];
     ratedDates.forEach(([d, c]) => {
       if (isHabitDone(h, d)) doneRatings.push(Number(c.rating));
-      else if (isHabitScheduled(h, d)) missRatings.push(Number(c.rating));
+      else if (h.scheduleType !== "weekly" && isHabitScheduled(h, d)) missRatings.push(Number(c.rating));
     });
     const avgDone = avgArr(doneRatings);
     const avgMiss = avgArr(missRatings);
@@ -131,7 +143,7 @@ export function renderInsights() {
     .sort((a, b) => (b.delta ?? -99) - (a.delta ?? -99));
 
   // Cross-analytics: Workouts <-> Mood & Sleep
-  const workoutDates = new Set(store.state.workouts.map(w => w.date));
+  const workoutDates = new Set((state.workouts || []).map(w => w.date));
   const wDayRatings = [];
   const restDayRatings = [];
   ratedDates.forEach(([d, c]) => {
@@ -158,9 +170,9 @@ export function renderInsights() {
 
   // Cross-analytics: Sleep & Mood <-> Spending
   const dailyExpMap = {};
-  store.state.transactions.forEach(tx => {
+  (state.transactions || []).forEach(tx => {
     if (tx.type !== "expense") return;
-    if (store.insightsScope === "month" && !tx.date.startsWith(m)) return;
+    if (!inScope(tx.date)) return;
     const v = convertAmount(tx.amount, tx.currency, base);
     dailyExpMap[tx.date] = (dailyExpMap[tx.date] || 0) + v;
   });
@@ -191,13 +203,23 @@ export function renderInsights() {
     <div class="page-header">
       <div>
         <h1 class="page-title">Кросс-аналитика и итоги</h1>
-        <div class="page-sub">Связь сна, привычек, настроения и финансового результата</div>
+        <div class="page-sub">Индекс баланса, MoM/WoW итоги, паттерны Пн–Вс и связи сфер жизни</div>
       </div>
       <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
-        <input type="month" value="${store.insightsMonth}" style="width:auto;" onchange="setInsightsMonth(this.value)" />
+        <div class="seg-pills">
+          <button type="button" class="seg-pill ${!isWeek ? "active" : ""}" onclick="setInsightsPeriodMode('month')">Месяц</button>
+          <button type="button" class="seg-pill ${isWeek ? "active" : ""}" onclick="setInsightsPeriodMode('week')">Неделя</button>
+        </div>
+        ${isWeek ? `
+          <div class="date-switcher">
+            <button type="button" class="btn btn-xs" onclick="shiftInsightsWeek(-7)" title="Предыдущая неделя">←</button>
+            <span style="font-size:12.5px;font-weight:600;padding:0 6px;white-space:nowrap;">${periodLabel}</span>
+            <button type="button" class="btn btn-xs" onclick="shiftInsightsWeek(7)" ${review.weekStart >= maxWeekStart ? "disabled" : ""} title="Следующая неделя">→</button>
+          </div>
+        ` : `<input type="month" value="${store.insightsMonth}" style="width:auto;" onchange="setInsightsMonth(this.value)" />`}
         <div style="display:flex;gap:4px;">
           <button class="btn btn-sm ${store.insightsScope === "all" ? "btn-primary" : ""}" onclick="setInsightsScope('all')">За всё время</button>
-          <button class="btn btn-sm ${store.insightsScope === "month" ? "btn-primary" : ""}" onclick="setInsightsScope('month')">За ${store.insightsMonth}</button>
+          <button class="btn btn-sm ${store.insightsScope === "month" ? "btn-primary" : ""}" onclick="setInsightsScope('month')">За период</button>
         </div>
       </div>
     </div>
@@ -205,43 +227,139 @@ export function renderInsights() {
     <div class="stack">
       <div class="card">
         <div class="card-header">
-          <h2 class="card-title">📅 Итоги месяца (${store.insightsMonth})</h2>
+          <h2 class="card-title">⚖️ Индекс баланса жизни (${periodLabel})</h2>
+          <span class="badge ${balance.total >= 80 ? "badge-green" : balance.total >= 60 ? "badge-accent" : "badge-amber"}">${balance.level}</span>
+        </div>
+        <div class="balance-grid">
+          <div class="balance-ring-wrap">
+            <svg width="116" height="116" viewBox="0 0 116 116" aria-label="Индекс баланса ${balance.total} из 100">
+              <circle cx="58" cy="58" r="${ringR}" fill="none" stroke="var(--border)" stroke-width="10" />
+              <circle cx="58" cy="58" r="${ringR}" fill="none" stroke="${ringColor}" stroke-width="10" stroke-linecap="round"
+                stroke-dasharray="${ringC.toFixed(2)}" stroke-dashoffset="${ringOffset.toFixed(2)}" transform="rotate(-90 58 58)" />
+              <text x="58" y="57" text-anchor="middle" fill="var(--text)" font-size="26" font-weight="800">${balance.total}</text>
+              <text x="58" y="74" text-anchor="middle" fill="var(--text-muted)" font-size="11">из 100</text>
+            </svg>
+            <div class="text-muted" style="font-size:11px;text-align:center;">4 оси × 25 баллов</div>
+          </div>
+          <div class="balance-axes">
+            ${balance.axes.map(ax => `
+              <div class="balance-axis-row">
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:12.5px;margin-bottom:3px;">
+                  <b>${ax.label}</b>
+                  <span class="money-nowrap"><b>${ax.score}</b> <span class="text-muted">/ ${ax.max}</span></span>
+                </div>
+                <div class="progress-bar"><div class="progress-fill" style="width:${Math.round((ax.score / ax.max) * 100)}%;background:${ax.color};"></div></div>
+                <div class="text-muted" style="font-size:11px;margin-top:2px;">${ax.detail}</div>
+              </div>
+            `).join("")}
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <h2 class="card-title">📅 ${isWeek ? "Итоги недели" : "Итоги месяца"} (${periodLabel})</h2>
           <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
-            <button type="button" class="btn btn-xs" onclick="copyMonthlyReview()">📋 Скопировать итоги</button>
-            <span class="badge badge-accent">Monthly Review</span>
+            <button type="button" class="btn btn-xs" onclick="copyInsightsReview()">📋 Скопировать итоги</button>
+            <span class="badge badge-accent">${isWeek ? "Weekly Review" : "Monthly Review"}</span>
           </div>
         </div>
         <div class="grid-4" style="margin-bottom:12px;">
           <div style="background:var(--bg);border:1px solid var(--border);border-radius:10px;padding:12px;">
             <div class="kpi-label">Финансовый итог</div>
-            <div class="kpi-value money-nowrap ${mSav >= 0 ? "text-green" : "text-red"}" style="font-size:18px;">${mSav >= 0 ? "+" : "−"}${fmtMoney(Math.abs(mSav), base)}</div>
-            <div class="kpi-sub">Доходы: ${fmtMoney(mInc, base)}<br/>Расходы: ${fmtMoney(mExp, base)}${mInc > 0 ? `<br/>Сбережения: <b>${savRate}%</b>` : ""}</div>
+            <div class="kpi-value money-nowrap ${cur.sav >= 0 ? "text-green" : "text-red"}" style="font-size:18px;">${cur.sav >= 0 ? "+" : "−"}${fmtMoney(Math.abs(cur.sav), base)}</div>
+            <div style="margin:4px 0;">${fmtDeltaPill(deltas.savDelta, `${fmtMoney(Math.abs(deltas.savDelta), base)} ${cmpHint}`, true)}</div>
+            <div class="kpi-sub">Доходы: ${fmtMoney(cur.inc, base)}<br/>Расходы: ${fmtMoney(cur.exp, base)}${cur.inc > 0 ? `<br/>Сбережения: <b>${cur.savRate}%</b>` : ""}</div>
           </div>
           <div style="background:var(--bg);border:1px solid var(--border);border-radius:10px;padding:12px;">
             <div class="kpi-label">Привычки</div>
-            <div class="kpi-value" style="font-size:18px;">${habitPct}%</div>
-            <div class="progress-bar" style="margin:6px 0;"><div class="progress-fill" style="width:${habitPct}%;background:var(--green);"></div></div>
-            <div class="kpi-sub">Выполнено: ${totalDone} из ${totalSched}</div>
+            <div class="kpi-value" style="font-size:18px;">${cur.habitPct}%</div>
+            <div style="margin:4px 0;">${fmtDeltaPill(deltas.habitPctDelta, `${Math.abs(deltas.habitPctDelta)}% ${cmpHint}`, true)}</div>
+            <div class="progress-bar" style="margin:6px 0;"><div class="progress-fill" style="width:${cur.habitPct}%;background:var(--green);"></div></div>
+            <div class="kpi-sub">Выполнено: ${cur.habitDone} из ${cur.habitSched}</div>
           </div>
           <div style="background:var(--bg);border:1px solid var(--border);border-radius:10px;padding:12px;">
             <div class="kpi-label">Сон и восстановление</div>
-            <div class="kpi-value" style="font-size:18px;">${mSleep.length ? fmtDuration(avgSleepMin) : "—"}</div>
-            <div class="kpi-sub">Ночей: ${mSleep.length}${avgSleepQ ? `<br/>Качество: <b>⭐ ${avgSleepQ}/5</b>` : ""}</div>
+            <div class="kpi-value" style="font-size:18px;">${cur.sleepNights ? fmtDuration(cur.avgSleepMin) : "—"}</div>
+            <div style="margin:4px 0;">${fmtDeltaPill(deltas.sleepMinDelta, `${Math.abs(deltas.sleepMinDelta)}м ${cmpHint}`, true)}</div>
+            <div class="kpi-sub">Ночей: ${cur.sleepNights} • В норме: ${cur.sleepNormPct}%${cur.avgSleepQ ? `<br/>Качество: <b>⭐ ${cur.avgSleepQ}/5</b>` : ""}</div>
           </div>
           <div style="background:var(--bg);border:1px solid var(--border);border-radius:10px;padding:12px;">
             <div class="kpi-label">Спорт и настроение</div>
-            <div class="kpi-value" style="font-size:18px;">🏋️ ${mWorkouts.length} • ${avgMonthRating ? `⭐ ${avgMonthRating}` : "—"}</div>
+            <div class="kpi-value" style="font-size:18px;">🏋️ ${cur.workoutsCount} • ${cur.avgRating !== null ? `⭐ ${cur.avgRating}` : "—"}</div>
+            <div style="display:flex;gap:4px;flex-wrap:wrap;margin:4px 0;">
+              ${fmtDeltaPill(deltas.workoutsDelta, `${Math.abs(deltas.workoutsDelta)} трен.`, true)}
+              ${fmtDeltaPill(deltas.ratingDelta, `${Math.abs(deltas.ratingDelta).toFixed(2)} ⭐`, true)}
+            </div>
             <div class="kpi-sub">
-              Тренировок: ${mWorkouts.length}${weightDelta !== null ? ` • Вес: <b>${Number(weightDelta) > 0 ? "+" : ""}${weightDelta} кг</b>` : ""}
-              <br/>Оценённых дней: ${mCheckins.length}
+              ${cur.tonnageKg > 0 ? `Тоннаж: <b>${Math.round(cur.tonnageKg).toLocaleString("ru-RU")} кг</b>` : `Тренировок: ${cur.workoutsCount}`}${cur.weightDelta !== null ? ` • Вес: <b>${cur.weightDelta > 0 ? "+" : ""}${cur.weightDelta} кг</b>` : ""}
+              <br/>Оценённых дней: ${cur.ratedDays}
             </div>
           </div>
         </div>
-        ${bestDay ? `
-          <div style="background:var(--bg);border:1px solid var(--border);border-radius:10px;padding:10px 12px;font-size:13px;">
-            🏆 <b>Лучший день месяца:</b> ${bestDay[0]} (⭐ ${bestDay[1].rating}/5)${bestDay[1].note ? ` — «${esc(bestDay[1].note)}»` : ""}
+        ${(cur.topCategories.length || cur.largestExpense) ? `
+          <div class="review-top-expenses">
+            ${cur.topCategories.length ? `
+              <div>
+                <div class="kpi-label" style="margin-bottom:4px;">Топ-3 категории расходов</div>
+                <div style="display:flex;gap:8px;flex-wrap:wrap;font-size:12.5px;">
+                  ${cur.topCategories.map((c, i) => `<span class="badge badge-accent">${i + 1}. ${esc(c.category)}: ${fmtMoney(c.amount, base)} (${c.pct}%)</span>`).join("")}
+                </div>
+              </div>
+            ` : ""}
+            ${cur.largestExpense ? `
+              <div style="font-size:12.5px;">
+                <div class="kpi-label" style="margin-bottom:4px;">Крупнейшая трата</div>
+                <span><b>${fmtMoney(cur.largestExpense.amountBase, base)}</b> • ${esc(cur.largestExpense.category)} (${cur.largestExpense.date})${cur.largestExpense.note ? ` — ${esc(cur.largestExpense.note)}` : ""}</span>
+              </div>
+            ` : ""}
           </div>
         ` : ""}
+        ${cur.bestDay ? `
+          <div style="background:var(--bg);border:1px solid var(--border);border-radius:10px;padding:10px 12px;font-size:13px;margin-top:10px;">
+            🏆 <b>Лучший день:</b> ${cur.bestDay[0]} (⭐ ${cur.bestDay[1].rating}/5)${cur.bestDay[1].note ? ` — «${esc(cur.bestDay[1].note)}»` : ""}
+          </div>
+        ` : ""}
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <h2 class="card-title">📊 Паттерны по дням недели (Пн–Вс)</h2>
+          <span class="text-muted" style="font-size:12px;">${scopeLabel}</span>
+        </div>
+        ${dow.hasAnyData ? `
+          <div class="dow-grid">
+            ${dow.days.map(d => {
+              const sPct = d.avgSleepMin !== null ? Math.round((d.avgSleepMin / maxDowSleep) * 100) : 0;
+              const mPct = d.avgRating !== null ? Math.round((d.avgRating / 5) * 100) : 0;
+              const ePct = d.avgExp !== null ? Math.round((d.avgExp / maxDowExp) * 100) : 0;
+              return `
+                <div class="dow-card">
+                  <div class="dow-card-head">${d.label}</div>
+                  <div class="dow-metric">
+                    <div class="dow-metric-label"><span>🌙</span><b>${d.avgSleepMin !== null ? fmtDuration(d.avgSleepMin) : "—"}</b></div>
+                    <div class="dow-metric-bar"><span style="width:${sPct}%;background:var(--cyan);"></span></div>
+                  </div>
+                  <div class="dow-metric">
+                    <div class="dow-metric-label"><span>⭐</span><b>${d.avgRating !== null ? d.avgRating.toFixed(1) : "—"}</b></div>
+                    <div class="dow-metric-bar"><span style="width:${mPct}%;background:var(--green);"></span></div>
+                  </div>
+                  <div class="dow-metric">
+                    <div class="dow-metric-label"><span>💸</span><b class="money-nowrap">${d.avgExp !== null ? fmtMoney(d.avgExp, base) : "—"}</b></div>
+                    <div class="dow-metric-bar"><span style="width:${ePct}%;background:var(--amber);"></span></div>
+                  </div>
+                </div>
+              `;
+            }).join("")}
+          </div>
+          ${(dow.highlights.worstSleepDay || dow.highlights.bestMoodDay || dow.highlights.topSpendDay) ? `
+            <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;font-size:12px;">
+              ${dow.highlights.worstSleepDay ? `<span class="badge badge-amber">Меньше сна: ${dow.highlights.worstSleepDay.label} (${fmtDuration(dow.highlights.worstSleepDay.avgSleepMin)})</span>` : ""}
+              ${dow.highlights.bestMoodDay ? `<span class="badge badge-green">Лучшее настроение: ${dow.highlights.bestMoodDay.label} (⭐ ${dow.highlights.bestMoodDay.avgRating.toFixed(1)})</span>` : ""}
+              ${dow.highlights.topSpendDay ? `<span class="badge badge-red">Выше траты: ${dow.highlights.topSpendDay.label} (${fmtMoney(dow.highlights.topSpendDay.avgExp, base)})</span>` : ""}
+            </div>
+          ` : ""}
+        ` : `<div class="empty-state">Накопите записи сна, оценок дня или расходов — здесь появятся паттерны по дням недели.</div>`}
       </div>
 
       <div class="grid-2">
@@ -309,7 +427,7 @@ export function renderInsights() {
         <div class="card">
           <div class="card-header">
             <h2 class="card-title">🏋️ Тренировки ↔ Настроение и Сон</h2>
-            <span class="text-muted" style="font-size:12px;">${store.insightsScope === "month" ? m : "за всё время"}</span>
+            <span class="text-muted" style="font-size:12px;">${scopeLabel}</span>
           </div>
           ${hasWorkoutCorr ? `
             <div class="stack" style="gap:10px;font-size:13px;">
@@ -334,7 +452,7 @@ export function renderInsights() {
         <div class="card">
           <div class="card-header">
             <h2 class="card-title">💸 Сон и настроение ↔ Расходы</h2>
-            <span class="text-muted" style="font-size:12px;">${store.insightsScope === "month" ? m : "за всё время"}</span>
+            <span class="text-muted" style="font-size:12px;">${scopeLabel}</span>
           </div>
           ${hasSpendCorr ? `
             <div class="stack" style="gap:10px;font-size:13px;">

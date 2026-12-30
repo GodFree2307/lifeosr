@@ -264,11 +264,16 @@ Object.assign(window, {
 
   // Habits & Tasks
   onDayNoteInput: habitsActions.onDayNoteInput,
+  setDiaryFilter: habitsActions.setDiaryFilter,
   setHabitDate: habitsActions.setHabitDate,
   shiftHabitDate: habitsActions.shiftHabitDate,
   toggleHabit: habitsActions.toggleHabit,
   stepHabit: habitsActions.stepHabit,
   completeHabitCounter: habitsActions.completeHabitCounter,
+  toggleArchiveHabit: habitsActions.toggleArchiveHabit,
+  moveHabitOrder: habitsActions.moveHabitOrder,
+  openHabitDetailModal: habitsActions.openHabitDetailModal,
+  onHabitSchedChange: habitsActions.onHabitSchedChange,
   deleteHabit: habitsActions.deleteHabit,
   setHabitChartDays: habitsActions.setHabitChartDays,
   setDayRating: habitsActions.setDayRating,
@@ -338,6 +343,9 @@ Object.assign(window, {
   // Settings, Insights, Backup & Notifications
   setInsightsMonth: settingsActions.setInsightsMonth,
   setInsightsScope: settingsActions.setInsightsScope,
+  setInsightsPeriodMode: settingsActions.setInsightsPeriodMode,
+  shiftInsightsWeek: settingsActions.shiftInsightsWeek,
+  copyInsightsReview: settingsActions.copyInsightsReview,
   copyMonthlyReview: settingsActions.copyMonthlyReview,
   openAppearanceModal: settingsActions.openAppearanceModal,
   setAccentColor: settingsActions.setAccentColor,

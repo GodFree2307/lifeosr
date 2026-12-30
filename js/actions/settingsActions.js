@@ -13,7 +13,13 @@ import {
   captureSnapshot,
   restoreUndoSnapshot
 } from "../state.js";
-import { getUpcomingAlerts, convertAmount, fmtMoney, isHabitScheduled, isHabitDone } from "../selectors.js";
+import {
+  getUpcomingAlerts,
+  getWeekStartISO,
+  getMonthlyReviewWithMoM,
+  getWeeklyReviewWithWoW,
+  fmtMoney
+} from "../selectors.js";
 import {
   openModal,
   closeModal,
@@ -37,73 +43,72 @@ export function setInsightsScope(sc) {
   renderFn();
 }
 
-export function buildMonthlyReviewText(month = store.insightsMonth) {
-  const m = /^\d{4}-\d{2}$/.test(month || "") ? month : todayISO().slice(0, 7);
-  const state = store.state;
-  const base = state.settings.baseCurrency;
-
-  const mTx = (state.transactions || []).filter(tx => tx.date.startsWith(m));
-  const mInc = mTx.filter(tx => tx.type === "income").reduce((s, tx) => s + convertAmount(tx.amount, tx.currency, base), 0);
-  const mExp = mTx.filter(tx => tx.type === "expense").reduce((s, tx) => s + convertAmount(tx.amount, tx.currency, base), 0);
-  const mSav = mInc - mExp;
-  const savRate = mInc > 0 ? Math.round((mSav / mInc) * 100) : 0;
-
-  const [yr, mo] = m.split("-").map(Number);
-  const daysInMonth = new Date(yr, mo, 0).getDate();
-  const tIso = todayISO();
-  let totalSched = 0, totalDone = 0;
-  for (let d = 1; d <= daysInMonth; d++) {
-    const iso = `${m}-${String(d).padStart(2, "0")}`;
-    if (iso > tIso) break;
-    const sched = (state.habits || []).filter(h => {
-      const createdISO = h.createdAt ? dateToLocalISO(h.createdAt) : "";
-      if (createdISO && iso < createdISO && !(h.logs && h.logs[iso])) return false;
-      return isHabitScheduled(h, iso);
-    });
-    totalSched += sched.length;
-    totalDone += sched.filter(h => isHabitDone(h, iso)).length;
+export function setInsightsPeriodMode(mode) {
+  store.insightsPeriodMode = mode === "week" ? "week" : "month";
+  if (store.insightsPeriodMode === "week" && !/^\d{4}-\d{2}-\d{2}$/.test(store.insightsWeekStart || "")) {
+    store.insightsWeekStart = getWeekStartISO(todayISO());
   }
-  const habitPct = totalSched > 0 ? Math.round((totalDone / totalSched) * 100) : 0;
+  renderFn();
+}
 
-  const mSleep = (state.sleepLogs || []).filter(s => s.date.startsWith(m));
-  const avgSleepMin = mSleep.length ? mSleep.reduce((s, l) => s + calcSleepDurationMin(l.bedtime, l.waketime), 0) / mSleep.length : 0;
-  const mSleepRated = mSleep.filter(l => l.quality);
-  const avgSleepQ = mSleepRated.length ? (mSleepRated.reduce((s, l) => s + Number(l.quality), 0) / mSleepRated.length).toFixed(1) : null;
+export function shiftInsightsWeek(deltaDays) {
+  const curWk = getWeekStartISO(store.insightsWeekStart || todayISO());
+  const d = new Date(curWk + "T00:00:00");
+  d.setDate(d.getDate() + (Number(deltaDays) || 0));
+  const nextIso = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  const maxWk = getWeekStartISO(todayISO());
+  store.insightsWeekStart = nextIso > maxWk ? maxWk : nextIso;
+  renderFn();
+}
 
-  const mWorkouts = (state.workouts || []).filter(w => w.date.startsWith(m));
-  const mMetrics = (state.bodyMetrics || []).filter(bm => bm.date.startsWith(m)).sort((a, b) => a.date.localeCompare(b.date));
-  const weightDelta = mMetrics.length >= 2 ? (Number(mMetrics[mMetrics.length - 1].weight) - Number(mMetrics[0].weight)).toFixed(1) : null;
-
-  const mCheckins = Object.entries(state.dailyCheckins || {})
-    .filter(([d, c]) => d.startsWith(m) && c && c.rating > 0)
-    .sort((a, b) => b[1].rating - a[1].rating || b[0].localeCompare(a[0]));
-  const avgRating = mCheckins.length
-    ? (mCheckins.reduce((s, [_, c]) => s + Number(c.rating), 0) / mCheckins.length).toFixed(2) : null;
-  const bestDay = mCheckins.length ? mCheckins[0] : null;
+function formatReviewLines(title, deltaLabel, review) {
+  const { cur, deltas } = review;
+  const base = cur.base;
+  const fmtMoneyDelta = (v) => v === 0 ? "0" : `${v > 0 ? "+" : "−"}${fmtMoney(Math.abs(v), base)}`;
+  const fmtPctDelta = (v) => v === null ? "" : ` (${v > 0 ? "+" : ""}${v}% ${deltaLabel})`;
+  const fmtSleepDelta = (v) => v === null ? "" : ` (${v > 0 ? "+" : "−"}${Math.abs(v)}м ${deltaLabel})`;
+  const fmtCountDelta = (v) => v === 0 ? "" : ` (${v > 0 ? "+" : ""}${v} ${deltaLabel})`;
+  const fmtRatingDelta = (v) => v === null ? "" : ` (${v > 0 ? "+" : ""}${v.toFixed(2)} ${deltaLabel})`;
 
   const lines = [
-    `LifeOS — Итоги месяца (${m})`,
-    `Финансы: ${mSav >= 0 ? "+" : "−"}${fmtMoney(Math.abs(mSav), base)} (Доходы: ${fmtMoney(mInc, base)}, Расходы: ${fmtMoney(mExp, base)}${mInc > 0 ? `, сбережения: ${savRate}%` : ""})`,
-    `Привычки: ${habitPct}% (${totalDone}/${totalSched})`,
-    `Сон: ${mSleep.length ? fmtDuration(avgSleepMin) : "—"} (ночей: ${mSleep.length}${avgSleepQ ? `, качество: ${avgSleepQ}/5` : ""})`,
-    `Спорт: ${mWorkouts.length} тренировок${weightDelta !== null ? `, вес: ${Number(weightDelta) > 0 ? "+" : ""}${weightDelta} кг` : ""}`,
-    `Настроение: ${avgRating ? `${avgRating}/5` : "—"} (оценённых дней: ${mCheckins.length})`
+    title,
+    `Финансы: ${cur.sav >= 0 ? "+" : "−"}${fmtMoney(Math.abs(cur.sav), base)} (${fmtMoneyDelta(deltas.savDelta)} ${deltaLabel}) • Доходы: ${fmtMoney(cur.inc, base)}, Расходы: ${fmtMoney(cur.exp, base)}${cur.inc > 0 ? `, сбережения: ${cur.savRate}%` : ""}`,
+    `Привычки: ${cur.habitPct}% (${cur.habitDone}/${cur.habitSched})${fmtPctDelta(deltas.habitPctDelta)}`,
+    `Сон: ${cur.sleepNights ? fmtDuration(cur.avgSleepMin) : "—"} (ночей: ${cur.sleepNights}${cur.avgSleepQ ? `, качество: ${cur.avgSleepQ}/5` : ""})${fmtSleepDelta(deltas.sleepMinDelta)}`,
+    `Спорт: ${cur.workoutsCount} трен.${fmtCountDelta(deltas.workoutsDelta)}${cur.tonnageKg > 0 ? `, тоннаж: ${Math.round(cur.tonnageKg)} кг` : ""}${cur.weightDelta !== null ? `, вес: ${cur.weightDelta > 0 ? "+" : ""}${cur.weightDelta} кг` : ""}`,
+    `Настроение: ${cur.avgRating !== null ? `${cur.avgRating}/5` : "—"} (дней: ${cur.ratedDays})${fmtRatingDelta(deltas.ratingDelta)}`
   ];
-  if (bestDay) {
-    lines.push(`Лучший день: ${bestDay[0]} (${bestDay[1].rating}/5)${bestDay[1].note ? ` — «${bestDay[1].note}»` : ""}`);
+  if (cur.topCategories && cur.topCategories.length) {
+    lines.push(`Топ-3 расходов: ${cur.topCategories.map(c => `${c.category} — ${fmtMoney(c.amount, base)} (${c.pct}%)`).join("; ")}`);
+  }
+  if (cur.largestExpense) {
+    const le = cur.largestExpense;
+    lines.push(`Крупнейшая трата: ${fmtMoney(le.amountBase, base)} (${le.category}, ${le.date}${le.note ? ` — ${le.note}` : ""})`);
+  }
+  if (cur.bestDay) {
+    lines.push(`Лучший день: ${cur.bestDay[0]} (${cur.bestDay[1].rating}/5)${cur.bestDay[1].note ? ` — «${cur.bestDay[1].note}»` : ""}`);
   }
   return lines.join("\n");
 }
 
-export async function copyMonthlyReview() {
-  const text = buildMonthlyReviewText(store.insightsMonth);
+export function buildMonthlyReviewText(month = store.insightsMonth) {
+  const review = getMonthlyReviewWithMoM(month);
+  return formatReviewLines(`LifeOS — Итоги месяца (${review.month})`, "к пред. мес.", review);
+}
+
+export function buildWeeklyReviewText(weekStart = store.insightsWeekStart) {
+  const review = getWeeklyReviewWithWoW(weekStart || todayISO());
+  return formatReviewLines(`LifeOS — Итоги недели (${review.weekStart} — ${review.weekEnd})`, "к пред. нед.", review);
+}
+
+async function copyTextWithToast(text, successMsg, errMsg) {
   try {
     if (navigator.clipboard && navigator.clipboard.writeText) {
       await navigator.clipboard.writeText(text);
     } else {
       throw new Error("Clipboard API unavailable");
     }
-    showToast("Итоги месяца скопированы", { type: "success", duration: 2800 });
+    showToast(successMsg, { type: "success", duration: 2800 });
   } catch {
     try {
       const ta = document.createElement("textarea");
@@ -114,11 +119,23 @@ export async function copyMonthlyReview() {
       const ok = document.execCommand("copy");
       ta.remove();
       if (!ok) throw new Error("execCommand failed");
-      showToast("Итоги месяца скопированы", { type: "success", duration: 2800 });
+      showToast(successMsg, { type: "success", duration: 2800 });
     } catch {
-      showToast("Не удалось скопировать итоги месяца", { type: "error" });
+      showToast(errMsg, { type: "error" });
     }
   }
+}
+
+export async function copyInsightsReview() {
+  if (store.insightsPeriodMode === "week") {
+    await copyTextWithToast(buildWeeklyReviewText(store.insightsWeekStart), "Итоги недели скопированы", "Не удалось скопировать итоги недели");
+  } else {
+    await copyTextWithToast(buildMonthlyReviewText(store.insightsMonth), "Итоги месяца скопированы", "Не удалось скопировать итоги месяца");
+  }
+}
+
+export async function copyMonthlyReview() {
+  await copyTextWithToast(buildMonthlyReviewText(store.insightsMonth), "Итоги месяца скопированы", "Не удалось скопировать итоги месяца");
 }
 
 // --- Appearance & Accent Color ---

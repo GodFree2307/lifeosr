@@ -382,7 +382,10 @@ export const store = {
   analyticsMonth: todayISO().slice(0, 7),
   netWorthMonths: 6,
   insightsMonth: todayISO().slice(0, 7),
+  insightsPeriodMode: "month", // month | week
+  insightsWeekStart: "",
   insightsScope: "all", // all | month
+  diaryFilter: { month: "all", rating: "all" },
   showArchivedAccounts: false,
   historyLimit: 50,
   historyFilter: {

@@ -1,4 +1,4 @@
-const CACHE_NAME = "lifeos-cache-v18";
+const CACHE_NAME = "lifeos-cache-v19";
 const NETWORK_TIMEOUT_MS = 3500;
 const CORE_ASSETS = [
   "./",

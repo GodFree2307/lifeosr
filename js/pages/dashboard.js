@@ -12,6 +12,8 @@ import {
   getTodayAndMonthSpend,
   isHabitScheduled,
   isHabitDone,
+  getActiveHabits,
+  getDayHabitCompletion,
   fmtMoney,
   getSleepTargetMin
 } from "../selectors.js";
@@ -22,8 +24,11 @@ export function renderDashboard() {
   const t = todayISO();
   const fm = getFreeMoneyStats();
   const spend = getTodayAndMonthSpend(t);
-  const todayHabits = store.state.habits.filter(h => isHabitScheduled(h, t));
-  const doneToday = todayHabits.filter(h => isHabitDone(h, t)).length;
+  const activeHabits = getActiveHabits(store.state.habits);
+  const todayHabits = activeHabits.filter(h => isHabitScheduled(h, t));
+  const todayComp = getDayHabitCompletion(activeHabits, t);
+  const doneToday = todayComp.done;
+  const schedToday = todayComp.scheduled;
   const alerts = getUpcomingAlerts();
   const lastSleep = [...store.state.sleepLogs].sort((a, b) => b.date.localeCompare(a.date))[0];
   const lastWorkout = [...store.state.workouts].sort((a, b) => b.date.localeCompare(a.date))[0];
@@ -36,13 +41,12 @@ export function renderDashboard() {
     const dObj = new Date(iso + "T00:00:00");
     const ch = store.state.dailyCheckins && store.state.dailyCheckins[iso];
     const mood = ch && ch.rating ? ((DAY_RATINGS.find(r => r.v === ch.rating) || {}).emoji || "") : "";
-    const sched = store.state.habits.filter(h => isHabitScheduled(h, iso));
-    const hDone = sched.filter(h => isHabitDone(h, iso)).length;
-    const hPct = sched.length ? (hDone / sched.length) : 0;
+    const dayComp = getDayHabitCompletion(activeHabits, iso);
+    const hPct = dayComp.scheduled ? (dayComp.done / dayComp.scheduled) : 0;
     const sLog = store.state.sleepLogs.find(s => s.date === iso);
     const goodSleep = sLog && calcSleepDurationMin(sLog.bedtime, sLog.waketime) >= sleepTarget;
     const hasW = store.state.workouts.some(w => w.date === iso);
-    weekDays.push({ iso, dow: shortDow[dObj.getDay()], dayNum: iso.slice(8), mood, hPct, hasSched: sched.length > 0, goodSleep, hasW, isToday: iso === t });
+    weekDays.push({ iso, dow: shortDow[dObj.getDay()], dayNum: iso.slice(8), mood, hPct, hasSched: dayComp.scheduled > 0, goodSleep, hasW, isToday: iso === t });
   }
 
   let banners = "";
@@ -177,9 +181,9 @@ export function renderDashboard() {
       </div>
       <div class="card">
         <div class="kpi-label">Привычки на сегодня</div>
-        <div class="kpi-value">${doneToday} / ${todayHabits.length}</div>
+        <div class="kpi-value">${doneToday} / ${schedToday}</div>
         <div class="progress-bar" style="margin-top:8px;">
-          <div class="progress-fill" style="width:${todayHabits.length ? Math.round(doneToday / todayHabits.length * 100) : 0}%;background:var(--green);"></div>
+          <div class="progress-fill" style="width:${schedToday ? Math.round(doneToday / schedToday * 100) : 0}%;background:var(--green);"></div>
         </div>
       </div>
       <div class="card">
@@ -232,7 +236,7 @@ export function renderDashboard() {
         `).join("")}
       </div>
       <div class="dash-note-row">
-        <input id="day-note-input" data-iso="${t}" maxlength="100" value="${esc(todayCheckin.note || "")}" placeholder="Коротко о сегодняшнем дне..." oninput="onDayNoteInput('${t}', this.value)" onkeydown="if(event.key==='Enter'){saveDayNote('${t}');}" />
+        <input id="day-note-input" data-iso="${t}" maxlength="500" value="${esc(todayCheckin.note || "")}" placeholder="Коротко о сегодняшнем дне..." oninput="onDayNoteInput('${t}', this.value)" onkeydown="if(event.key==='Enter'){saveDayNote('${t}');}" />
         <button type="button" class="btn btn-sm btn-primary" onclick="saveDayNote('${t}')" title="Сохранить заметку" aria-label="Сохранить заметку">✓</button>
       </div>
       <div class="week-strip">
