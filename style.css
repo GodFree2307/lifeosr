@@ -875,4 +875,103 @@ label { display: block; font-size: 12px; color: var(--text-muted); margin-bottom
   .week-mood { font-size: 13px; }
 }
 
+/* --- Stage 6: Sleep Preview, Dashboard Upgrades, Search Active & Dirty Guard --- */
+.sleep-dur-preview {
+  text-align: center;
+  font-size: 12.5px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 7px 10px;
+  margin-bottom: 12px;
+}
+.dash-note-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin-bottom: 12px;
+}
+.dash-note-row input {
+  flex: 1;
+  min-width: 0;
+}
+.week-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 8px;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+.week-legend > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.task-add-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin-bottom: 10px;
+}
+.task-add-row input {
+  flex: 1;
+  min-width: 0;
+}
+.task-add-row select {
+  width: auto;
+  max-width: 125px;
+  flex-shrink: 0;
+}
+@media (max-width: 520px) {
+  .task-add-row {
+    flex-wrap: wrap;
+  }
+  .task-add-row input {
+    flex: 1 1 100%;
+  }
+  .task-add-row select {
+    flex: 1;
+    max-width: none;
+  }
+}
+.done-tasks-details {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px dashed var(--border);
+}
+.done-tasks-details summary {
+  cursor: pointer;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-muted);
+  user-select: none;
+}
+.done-tasks-details summary:hover {
+  color: var(--text);
+}
+.backup-remind-banner {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+}
+.search-result-item.active {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+}
+.modal-dirty-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 9px 11px;
+  margin-bottom: 12px;
+  border-radius: var(--radius-sm);
+  background: var(--amber-soft);
+  border: 1px solid var(--amber);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+
 

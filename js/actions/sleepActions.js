@@ -2,7 +2,7 @@
 // ДЕЙСТВИЯ: ТРЕКЕР СНА (ДОБАВЛЕНИЕ, РЕДАКТИРОВАНИЕ, УДАЛЕНИЕ + UNDO)
 // =========================================================================
 import { SLEEP_TAGS } from "../constants.js";
-import { esc, todayISO, uid } from "../utils.js";
+import { esc, todayISO, uid, calcSleepDurationMin, fmtDuration } from "../utils.js";
 import {
   store,
   markDeleted,
@@ -13,12 +13,40 @@ import {
 import { openModal, closeModal, showToast } from "../ui.js";
 import { getSleepTargetMin } from "../selectors.js";
 
+export const WHEEL_ITEM_H = 38;
+export const WHEEL_COPIES = 5;
+export const WHEEL_MID_COPY = 2;
+
+export function wrapWheelValue(rawIdx, baseCount) {
+  return ((Math.round(rawIdx) % baseCount) + baseCount) % baseCount;
+}
+
+export function getRecenteredWheelIndex(rawIdx, baseCount, copies = WHEEL_COPIES, idle = false) {
+  const midCopy = Math.floor(copies / 2);
+  const lowBound = idle ? midCopy * baseCount : baseCount;
+  const highBound = idle ? (midCopy + 1) * baseCount : baseCount * (copies - 1);
+  if (rawIdx < lowBound || rawIdx >= highBound) {
+    return midCopy * baseCount + wrapWheelValue(rawIdx, baseCount);
+  }
+  return rawIdx;
+}
+
 let renderFn = () => {};
 export function registerSleepRender(fn) {
   if (typeof fn === "function") renderFn = fn;
 }
 
 let tempSleepQuality = 4;
+const wheelIdleTimers = {};
+const wheelSuppress = new Set();
+
+function clearWheelTimers() {
+  Object.keys(wheelIdleTimers).forEach(k => {
+    clearTimeout(wheelIdleTimers[k]);
+    delete wheelIdleTimers[k];
+  });
+  wheelSuppress.clear();
+}
 
 export function setSleepMonth(m) {
   store.sleepMonth = /^\d{4}-\d{2}$/.test(m || "") ? m : todayISO().slice(0, 7);
@@ -30,18 +58,59 @@ export function selectSleepQuality(q) {
   document.querySelectorAll("#sleep-qual-row .rating-btn").forEach(b => b.classList.toggle("active", Number(b.dataset.q) === q));
 }
 
+function setActiveWheelItem(col, activeIdx) {
+  const prev = col.querySelector(".wheel-item.active");
+  const next = col.children[activeIdx];
+  if (prev === next) return;
+  if (prev) prev.classList.remove("active");
+  if (next) next.classList.add("active");
+}
+
+function silentSetWheelScrollTop(col, top) {
+  wheelSuppress.add(col.id);
+  const prevSnap = col.style.scrollSnapType;
+  col.style.scrollSnapType = "none";
+  col.scrollTop = top;
+  void col.scrollTop;
+  if (typeof requestAnimationFrame === "function") {
+    requestAnimationFrame(() => {
+      col.style.scrollSnapType = prevSnap;
+      wheelSuppress.delete(col.id);
+    });
+  } else {
+    col.style.scrollSnapType = prevSnap;
+    wheelSuppress.delete(col.id);
+  }
+}
+
+function updateSleepModalDurationPreview() {
+  const el = document.getElementById("sleep-dur-preview");
+  const bed = document.getElementById("s-bed")?.value;
+  const wake = document.getElementById("s-wake")?.value;
+  if (!el || !bed || !wake) return;
+  const durMin = calcSleepDurationMin(bed, wake);
+  const target = getSleepTargetMin();
+  const cls = durMin >= target ? "text-green" : durMin >= Math.max(180, target - 60) ? "" : "text-red";
+  el.innerHTML = `Длительность сна: <b class="${cls}">${fmtDuration(durMin)}</b> <span class="text-muted">(${esc(bed)} → ${esc(wake)})</span>`;
+}
+
+function buildWheelColumnHTML(colId, prefix, baseCount, initVal) {
+  const items = [];
+  const total = baseCount * WHEEL_COPIES;
+  const activeGlobalIdx = WHEEL_MID_COPY * baseCount + initVal;
+  for (let i = 0; i < total; i++) {
+    const valStr = String(i % baseCount).padStart(2, "0");
+    items.push(`<div class="wheel-item ${i === activeGlobalIdx ? "active" : ""}" onclick="scrollWheelTo('${colId}', ${i})">${valStr}</div>`);
+  }
+  return `<div class="wheel-col" id="${colId}" data-base="${baseCount}" onscroll="onWheelScroll('${prefix}')">${items.join("")}</div>`;
+}
+
 function buildWheelHTML(prefix, initH, initM) {
-  const hours = Array.from({ length: 24 }, (_, i) => String(i).padStart(2, "0"));
-  const mins = Array.from({ length: 60 }, (_, i) => String(i).padStart(2, "0"));
   return `
     <div class="wheel-picker" id="${prefix}-wheel">
-      <div class="wheel-col" id="${prefix}-h" onscroll="onWheelScroll('${prefix}')">
-        ${hours.map((h, i) => `<div class="wheel-item ${i === initH ? "active" : ""}" onclick="scrollWheelTo('${prefix}-h', ${i})">${h}</div>`).join("")}
-      </div>
+      ${buildWheelColumnHTML(`${prefix}-h`, prefix, 24, initH)}
       <div class="wheel-colon">:</div>
-      <div class="wheel-col" id="${prefix}-m" onscroll="onWheelScroll('${prefix}')">
-        ${mins.map((m, i) => `<div class="wheel-item ${i === initM ? "active" : ""}" onclick="scrollWheelTo('${prefix}-m', ${i})">${m}</div>`).join("")}
-      </div>
+      ${buildWheelColumnHTML(`${prefix}-m`, prefix, 60, initM)}
     </div>
     <input type="hidden" id="${prefix}" value="${String(initH).padStart(2, "0")}:${String(initM).padStart(2, "0")}" />
   `;
@@ -50,19 +119,59 @@ function buildWheelHTML(prefix, initH, initM) {
 export function scrollWheelTo(colId, idx, instant = false) {
   const col = document.getElementById(colId);
   if (!col) return;
-  col.scrollTo({ top: idx * 38, behavior: instant ? "auto" : "smooth" });
+  const top = idx * WHEEL_ITEM_H;
+  if (instant) {
+    silentSetWheelScrollTop(col, top);
+    setActiveWheelItem(col, idx);
+    return;
+  }
+  col.scrollTo({ top, behavior: "smooth" });
+}
+
+function syncWheelColumn(col, baseCount, prefix) {
+  if (!col || wheelSuppress.has(col.id)) return null;
+  const cyclePx = baseCount * WHEEL_ITEM_H;
+  if (col.scrollTop < cyclePx) {
+    silentSetWheelScrollTop(col, col.scrollTop + cyclePx * 2);
+  } else if (col.scrollTop >= cyclePx * (WHEEL_COPIES - 1)) {
+    silentSetWheelScrollTop(col, col.scrollTop - cyclePx * 2);
+  }
+  const maxIdx = baseCount * WHEEL_COPIES - 1;
+  const rawIdx = Math.min(maxIdx, Math.max(0, Math.round(col.scrollTop / WHEEL_ITEM_H)));
+  const val = wrapWheelValue(rawIdx, baseCount);
+  setActiveWheelItem(col, rawIdx);
+
+  if (wheelIdleTimers[col.id]) clearTimeout(wheelIdleTimers[col.id]);
+  wheelIdleTimers[col.id] = setTimeout(() => {
+    delete wheelIdleTimers[col.id];
+    const liveCol = document.getElementById(col.id);
+    if (!liveCol) return;
+    const curRaw = Math.min(maxIdx, Math.max(0, Math.round(liveCol.scrollTop / WHEEL_ITEM_H)));
+    const recentered = getRecenteredWheelIndex(curRaw, baseCount, WHEEL_COPIES, true);
+    if (recentered !== curRaw) {
+      silentSetWheelScrollTop(liveCol, recentered * WHEEL_ITEM_H);
+      setActiveWheelItem(liveCol, recentered);
+    }
+    updateSleepModalDurationPreview();
+  }, 150);
+
+  return val;
 }
 
 export function onWheelScroll(prefix) {
   const hCol = document.getElementById(prefix + "-h");
   const mCol = document.getElementById(prefix + "-m");
   if (!hCol || !mCol) return;
-  const hIdx = Math.min(23, Math.max(0, Math.round(hCol.scrollTop / 38)));
-  const mIdx = Math.min(59, Math.max(0, Math.round(mCol.scrollTop / 38)));
-  hCol.querySelectorAll(".wheel-item").forEach((el, i) => el.classList.toggle("active", i === hIdx));
-  mCol.querySelectorAll(".wheel-item").forEach((el, i) => el.classList.toggle("active", i === mIdx));
+  const hVal = syncWheelColumn(hCol, 24, prefix);
+  const mVal = syncWheelColumn(mCol, 60, prefix);
   const hidden = document.getElementById(prefix);
-  if (hidden) hidden.value = `${String(hIdx).padStart(2, "0")}:${String(mIdx).padStart(2, "0")}`;
+  if (hidden) {
+    const [curH, curM] = (hidden.value || "00:00").split(":").map(Number);
+    const nextH = hVal !== null ? hVal : (isNaN(curH) ? 0 : curH);
+    const nextM = mVal !== null ? mVal : (isNaN(curM) ? 0 : curM);
+    hidden.value = `${String(nextH).padStart(2, "0")}:${String(nextM).padStart(2, "0")}`;
+  }
+  updateSleepModalDurationPreview();
 }
 
 function parseClock(hhmm, fallbackH, fallbackM) {
@@ -73,6 +182,7 @@ function parseClock(hhmm, fallbackH, fallbackM) {
 }
 
 export function openSleepModal(editId = null) {
+  clearWheelTimers();
   const existing = editId ? store.state.sleepLogs.find(l => l.id === editId) : null;
   const [bh, bm] = parseClock(existing?.bedtime, 23, 30);
   const [wh, wm] = parseClock(existing?.waketime, 7, 30);
@@ -96,6 +206,7 @@ export function openSleepModal(editId = null) {
           ${buildWheelHTML("s-wake", wh, wm)}
         </div>
       </div>
+      <div id="sleep-dur-preview" class="sleep-dur-preview"></div>
       <div class="field">
         <label>Оценка качества сна (1–5)</label>
         <div class="rating-row" id="sleep-qual-row">
@@ -116,10 +227,11 @@ export function openSleepModal(editId = null) {
     </form>
   `);
   requestAnimationFrame(() => {
-    scrollWheelTo("s-bed-h", bh, true);
-    scrollWheelTo("s-bed-m", bm, true);
-    scrollWheelTo("s-wake-h", wh, true);
-    scrollWheelTo("s-wake-m", wm, true);
+    scrollWheelTo("s-bed-h", WHEEL_MID_COPY * 24 + bh, true);
+    scrollWheelTo("s-bed-m", WHEEL_MID_COPY * 60 + bm, true);
+    scrollWheelTo("s-wake-h", WHEEL_MID_COPY * 24 + wh, true);
+    scrollWheelTo("s-wake-m", WHEEL_MID_COPY * 60 + wm, true);
+    updateSleepModalDurationPreview();
   });
 }
 

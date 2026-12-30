@@ -2,8 +2,8 @@
 // FIREBASE AUTH + ПРИВАТНАЯ СИНХРОНИЗАЦИЯ FIRESTORE + МИГРАЦИЯ SYNC-КОДА
 // =========================================================================
 import { FIREBASE_CONFIG } from "../config.js";
-import { STORAGE_KEY, SYNC_CODE_KEY, AUTH_MODE_KEY } from "./constants.js";
-import { esc, toSafeSyncId, isWeakSyncCode, generateStrongSyncCode } from "./utils.js";
+import { STORAGE_KEY, SYNC_CODE_KEY, AUTH_MODE_KEY, LAST_SYNC_KEY } from "./constants.js";
+import { esc, toSafeSyncId, isWeakSyncCode, generateStrongSyncCode, todayISO } from "./utils.js";
 import { store, stripDemoData, hasRealUserData, mergeStates } from "./state.js";
 import { openModal, closeModal, showToast } from "./ui.js";
 
@@ -22,12 +22,32 @@ let syncStatus = "local"; // local | connecting | online | error
 let syncErrorMsg = "";
 let syncModalTab = "account"; // account | legacy
 let pendingCloudSync = false;
+let pendingChangesCount = 0;
+let lastSyncedAt = Number((typeof localStorage !== "undefined" && localStorage.getItem(LAST_SYNC_KEY)) || 0);
 let lastCloudPayload = "";
 let cloudPushTimer = null;
 let isPushingCloud = false;
 let needsAnotherPush = false;
 let pendingRemotePayload = null;
 let onRemoteRenderHook = () => {};
+
+function fmtSyncTime(ts) {
+  const num = Number(ts) || 0;
+  if (!(num > 0)) return "";
+  const d = new Date(num);
+  const hhmm = d.toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" });
+  const iso = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  if (iso === todayISO()) return `в ${hhmm}`;
+  return `${String(d.getDate()).padStart(2, "0")}.${String(d.getMonth() + 1).padStart(2, "0")} ${hhmm}`;
+}
+
+function markSyncedNow() {
+  lastSyncedAt = Date.now();
+  pendingChangesCount = 0;
+  if (typeof localStorage !== "undefined") {
+    try { localStorage.setItem(LAST_SYNC_KEY, String(lastSyncedAt)); } catch {}
+  }
+}
 
 export function registerSyncRender(fn) {
   if (typeof fn === "function") onRemoteRenderHook = fn;
@@ -78,8 +98,14 @@ export function updateSyncUI() {
   const dots = [document.getElementById("desktop-sync-dot"), document.getElementById("mobile-sync-dot")];
   const dLabel = document.getElementById("desktop-sync-label");
   const mLabel = document.getElementById("mobile-sync-label");
+  const mBtn = document.getElementById("mobile-sync-btn");
+  const dPill = dLabel?.closest(".sync-pill");
   const code = localStorage.getItem(SYNC_CODE_KEY) || "";
   const isOffline = !navigator.onLine;
+  const syncTimeStr = fmtSyncTime(lastSyncedAt);
+  const titleHint = syncTimeStr ? `Синхр. ${syncTimeStr}` : "Облачная синхронизация";
+  if (dPill) dPill.title = isOffline && pendingChangesCount > 0 ? `Оффлайн • правок в очереди: ${pendingChangesCount}` : titleHint;
+  if (mBtn) mBtn.title = dPill ? dPill.title : titleHint;
 
   dots.forEach(d => {
     if (!d) return;
@@ -89,8 +115,8 @@ export function updateSyncUI() {
   });
 
   if (isOffline) {
-    if (dLabel) dLabel.textContent = pendingCloudSync ? "Оффлайн (есть правки)" : "Оффлайн режим";
-    if (mLabel) mLabel.textContent = "Оффлайн";
+    if (dLabel) dLabel.textContent = pendingCloudSync ? `Оффлайн (правок: ${Math.max(1, pendingChangesCount)})` : "Оффлайн режим";
+    if (mLabel) mLabel.textContent = pendingCloudSync ? `Оффл. (${Math.max(1, pendingChangesCount)})` : "Оффлайн";
   } else if (syncStatus === "online" && pendingCloudSync) {
     if (dLabel) dLabel.textContent = "Сохранение...";
     if (mLabel) mLabel.textContent = "...";
@@ -161,6 +187,8 @@ async function applyRemotePayload(payloadStr) {
   } else {
     lastCloudPayload = payloadStr;
   }
+  markSyncedNow();
+  updateSyncUI();
 }
 
 async function connectDocRef(docRef) {
@@ -231,6 +259,7 @@ async function connectDocRef(docRef) {
   pendingCloudSync = false;
   syncStatus = "online";
   syncErrorMsg = "";
+  markSyncedNow();
   updateSyncUI();
 }
 
@@ -348,11 +377,13 @@ export function scheduleCloudPush(delayMs = 800) {
     const hasTarget = localStorage.getItem(AUTH_MODE_KEY) === "1" || (localStorage.getItem(SYNC_CODE_KEY) || "").trim();
     if (isFirebaseConfigured() && hasTarget) {
       pendingCloudSync = true;
+      pendingChangesCount++;
       updateSyncUI();
     }
     return;
   }
   pendingCloudSync = true;
+  pendingChangesCount++;
   updateSyncUI();
   if (cloudPushTimer) clearTimeout(cloudPushTimer);
   cloudPushTimer = setTimeout(() => {
@@ -394,6 +425,7 @@ export async function pushToCloud() {
     pendingCloudSync = false;
     syncStatus = "online";
     syncErrorMsg = "";
+    markSyncedNow();
     updateSyncUI();
   } catch (err) {
     console.error("Cloud push error:", err);
@@ -439,7 +471,7 @@ export function setSyncModalTab(tab) {
 export function openSyncModal() {
   const configured = isFirebaseConfigured();
   const code = localStorage.getItem(SYNC_CODE_KEY) || "";
-  const weakCurrent = code && isWeakSyncCode(code);
+  const syncTimeStr = fmtSyncTime(lastSyncedAt);
 
   if (!configured) {
     openModal(`
@@ -458,30 +490,34 @@ export function openSyncModal() {
   }
 
   let bodyHtml = "";
-  if (syncModalTab === "account") {
-    if (authUser && !authUser.isAnonymous) {
-      const statusBadge = syncStatus === "online"
+  if (authUser && !authUser.isAnonymous) {
+    const statusBadge = !navigator.onLine
+      ? `<span class="badge badge-amber">Оффлайн${pendingChangesCount > 0 ? ` • правок: ${pendingChangesCount}` : ""}</span>`
+      : syncStatus === "online"
         ? `<span class="badge badge-green">✓ Синхронизировано</span>`
         : syncStatus === "connecting"
           ? `<span class="badge badge-amber">Подключение...</span>`
           : syncStatus === "error"
             ? `<span class="badge badge-red">Ошибка</span>`
             : `<span class="badge badge-accent">Локально</span>`;
-      bodyHtml = `
-        <div class="auth-account-card">
-          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px;">
-            <strong>${esc(authUser.displayName || authUser.email || "Аккаунт")}</strong>
-            ${statusBadge}
-          </div>
-          ${authUser.email ? `<div class="text-muted" style="font-size:12.5px;">${esc(authUser.email)}</div>` : ""}
-          <div class="text-muted" style="font-size:11.5px;margin-top:4px;">Личное хранилище: <code>users/${esc(authUser.uid.slice(0, 8))}…</code></div>
+    bodyHtml = `
+      <div class="auth-account-card">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px;">
+          <strong>${esc(authUser.displayName || authUser.email || "Аккаунт")}</strong>
+          ${statusBadge}
         </div>
-        ${syncErrorMsg ? `<div class="alert-banner urgent" style="font-size:12.5px;">Ошибка: ${esc(syncErrorMsg)}</div>` : ""}
-        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px;">
-          <button type="button" class="btn btn-primary" style="flex:1;" onclick="syncNow()">🔄 Синхронизировать</button>
-          <button type="button" class="btn btn-danger" onclick="signOutAccount()">Выйти</button>
-        </div>
-        <details class="legacy-migrate-box" ${code ? "open" : ""}>
+        ${authUser.email ? `<div class="text-muted" style="font-size:12.5px;">${esc(authUser.email)}</div>` : ""}
+        <div class="text-muted" style="font-size:11.5px;margin-top:4px;">Личное хранилище: <code>users/${esc(authUser.uid.slice(0, 8))}…</code></div>
+        ${syncTimeStr ? `<div class="text-muted" style="font-size:11.5px;margin-top:4px;">Последняя синхронизация: <b>${syncTimeStr}</b></div>` : ""}
+        ${!navigator.onLine && pendingChangesCount > 0 ? `<div class="text-muted" style="font-size:11.5px;margin-top:4px;">В очереди на отправку: <b>${pendingChangesCount}</b></div>` : ""}
+      </div>
+      ${syncErrorMsg ? `<div class="alert-banner urgent" style="font-size:12.5px;">Ошибка: ${esc(syncErrorMsg)}</div>` : ""}
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:${code ? "14px" : "0"};">
+        <button type="button" class="btn btn-primary" style="flex:1;" onclick="syncNow()">🔄 Синхронизировать</button>
+        <button type="button" class="btn btn-danger" onclick="signOutAccount()">Выйти</button>
+      </div>
+      ${code ? `
+        <details class="legacy-migrate-box" open>
           <summary style="cursor:pointer;font-size:13px;font-weight:600;color:var(--text);">📥 Перенести данные со старого sync-кода</summary>
           <form onsubmit="migrateLegacyCodeToAccount(event)" style="margin-top:10px;">
             <div class="field">
@@ -491,46 +527,24 @@ export function openSyncModal() {
             <button class="btn btn-sm btn-green" style="width:100%;">Перенести и объединить</button>
           </form>
         </details>
-      `;
-    } else {
-      bodyHtml = `
-        <p style="margin-top:0;color:var(--text-muted);font-size:13px;">
-          Личный вход через Google или Email надёжно защищает ваши финансовые данные правилами доступа Firestore — доступ есть только у вашего аккаунта.
-        </p>
-        ${syncErrorMsg ? `<div class="alert-banner urgent" style="font-size:12.5px;">Ошибка: ${esc(syncErrorMsg)}</div>` : ""}
-        <button type="button" class="btn btn-primary" style="width:100%;margin-bottom:10px;" onclick="signInWithGoogle()">🔵 Войти через Google</button>
-        <div class="auth-divider"><span>или по Email</span></div>
-        <form onsubmit="signInWithEmail(event)">
-          <div class="field"><label>Email</label><input id="auth-email" type="email" autocomplete="email" required placeholder="you@example.com" /></div>
-          <div class="field"><label>Пароль</label><input id="auth-pass" type="password" autocomplete="current-password" minlength="6" required placeholder="Минимум 6 символов" /></div>
-          <div style="display:flex;gap:8px;flex-wrap:wrap;">
-            <button type="submit" class="btn btn-primary" style="flex:1;">Войти</button>
-            <button type="button" class="btn" style="flex:1;" onclick="registerWithEmail()">Создать аккаунт</button>
-          </div>
-          <button type="button" class="btn-link" onclick="resetPasswordEmail()" style="margin-top:10px;">Забыли пароль?</button>
-        </form>
-      `;
-    }
+      ` : ""}
+    `;
   } else {
     bodyHtml = `
-      <div class="alert-banner" style="font-size:12.5px;">
-        <div>🔒 Рекомендуем перейти на вкладку <b>«Аккаунт»</b> для приватного доступа по правилам Firestore. Старый режим sync-кода оставлен для совместимости и миграции.</div>
-      </div>
-      ${weakCurrent ? `<div class="alert-banner urgent" style="font-size:12.5px;"><div>⚠️ Текущий код слишком простой. Используйте минимум 8 случайных символов.</div></div>` : ""}
+      <p style="margin-top:0;color:var(--text-muted);font-size:13px;">
+        Личный вход через Email или Google защищает ваши финансовые данные правилами Firestore — доступ есть только у вашего аккаунта.
+      </p>
       ${syncErrorMsg ? `<div class="alert-banner urgent" style="font-size:12.5px;">Ошибка: ${esc(syncErrorMsg)}</div>` : ""}
-      <form onsubmit="applySyncCode(event)">
-        <div class="field">
-          <label>Секретный код профиля (минимум 8 символов)</label>
-          <div style="display:flex;gap:8px;">
-            <input id="sync-code-input" value="${esc(code)}" placeholder="Например: k9x4m-8p2q7-v5n1r" required minlength="8" style="flex:1;" />
-            <button type="button" class="btn btn-sm" onclick="document.getElementById('sync-code-input').value = generateStrongSyncCode()">🎲 Сгенерировать</button>
-          </div>
-        </div>
+      <button type="button" class="btn btn-primary" style="width:100%;margin-bottom:10px;" onclick="signInWithGoogle()">🔵 Войти через Google</button>
+      <div class="auth-divider"><span>или по Email</span></div>
+      <form onsubmit="signInWithEmail(event)">
+        <div class="field"><label>Email</label><input id="auth-email" type="email" autocomplete="email" required placeholder="you@example.com" /></div>
+        <div class="field"><label>Пароль</label><input id="auth-pass" type="password" autocomplete="current-password" minlength="6" required placeholder="Минимум 6 символов" /></div>
         <div style="display:flex;gap:8px;flex-wrap:wrap;">
-          <button class="btn btn-primary" style="flex:1;">Подключить код</button>
-          ${syncStatus === "error" && code ? `<button type="button" class="btn" onclick="syncNow();closeModal();">🔄 Повторить</button>` : ""}
-          ${code ? `<button type="button" class="btn btn-danger" onclick="disconnectSync()">Отключить</button>` : ""}
+          <button type="submit" class="btn btn-primary" style="flex:1;">Войти</button>
+          <button type="button" class="btn" style="flex:1;" onclick="registerWithEmail()">Создать аккаунт</button>
         </div>
+        <button type="button" class="btn-link" onclick="resetPasswordEmail()" style="margin-top:10px;">Забыли пароль?</button>
       </form>
     `;
   }
@@ -539,10 +553,6 @@ export function openSyncModal() {
     <div class="modal-header">
       <h3 class="modal-title">☁️ Облачная синхронизация</h3>
       <button class="modal-close" onclick="closeModal()" aria-label="Закрыть">×</button>
-    </div>
-    <div class="sync-tabs">
-      <button type="button" class="tab-btn ${syncModalTab === "account" ? "active" : ""}" onclick="setSyncModalTab('account')">🔐 Аккаунт</button>
-      <button type="button" class="tab-btn ${syncModalTab === "legacy" ? "active" : ""}" onclick="setSyncModalTab('legacy')">🔑 Старый sync-код</button>
     </div>
     ${bodyHtml}
   `);

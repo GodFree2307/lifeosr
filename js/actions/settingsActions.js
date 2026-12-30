@@ -1,7 +1,7 @@
 // =========================================================================
 // ДЕЙСТВИЯ: ИНСАЙТЫ, ВНЕШНИЙ ВИД, УВЕДОМЛЕНИЯ, БЭКАП И СБРОС
 // =========================================================================
-import { ACCENT_KEY, ACCENT_PRESETS, DATA_COLLECTIONS, LAST_BACKUP_KEY } from "../constants.js";
+import { ACCENT_KEY, ACCENT_PRESETS, DATA_COLLECTIONS, LAST_BACKUP_KEY, BACKUP_REMIND_SNOOZE_KEY } from "../constants.js";
 import { todayISO, dateToLocalISO, calcSleepDurationMin, fmtDuration, utf8ByteLength, fmtBytes } from "../utils.js";
 import {
   store,
@@ -338,6 +338,14 @@ export function pruneDeletedIds() {
   showToast(removed > 0 ? `Очищено старых меток удаления: ${removed}` : "Старых меток удаления нет", { type: "info", duration: 2800 });
 }
 
+export function snoozeBackupReminder() {
+  try {
+    localStorage.setItem(BACKUP_REMIND_SNOOZE_KEY, String(Date.now() + 7 * 86400000));
+  } catch {}
+  renderFn();
+  showToast("Напоминание о бэкапе отложено на 7 дней", { type: "info", duration: 2800 });
+}
+
 export function exportJSON() {
   const blob = new Blob([JSON.stringify(store.state, null, 2)], { type: "application/json" });
   const url = URL.createObjectURL(blob);
@@ -347,6 +355,7 @@ export function exportJSON() {
   a.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
   try { localStorage.setItem(LAST_BACKUP_KEY, String(Date.now())); } catch {}
+  renderFn();
   showToast("Резервная копия JSON скачана", { type: "success", duration: 2800 });
 }
 

@@ -23,14 +23,24 @@ import {
 
 export function renderTxItem(tx) {
   const acc = store.state.accounts.find(a => a.id === tx.accountId);
+  const toAcc = tx.type === "transfer" && tx.toAccountId ? store.state.accounts.find(a => a.id === tx.toAccountId) : null;
   const sign = tx.type === "income" ? "+" : tx.type === "expense" ? "−" : "⇄";
   const cls = tx.type === "income" ? "text-green" : tx.type === "expense" ? "text-red" : "";
-  const convNote = acc && tx.currency !== acc.currency ? ` → ${fmtMoney(tx.accountAmount, acc.currency)}` : "";
+  const accLabel = acc ? esc(acc.name) + (acc.archived ? " (архив)" : "") : "Счёт удалён";
+  const routeLabel = tx.type === "transfer"
+    ? `${accLabel} → ${toAcc ? esc(toAcc.name) + (toAcc.archived ? " (архив)" : "") : "Счёт удалён"}`
+    : accLabel;
+  let convNote = "";
+  if (tx.type === "transfer" && toAcc && tx.toAccountAmount > 0 && toAcc.currency !== tx.currency) {
+    convNote = ` → ${fmtMoney(tx.toAccountAmount, toAcc.currency)}`;
+  } else if (acc && tx.currency !== acc.currency) {
+    convNote = ` → ${fmtMoney(tx.accountAmount, acc.currency)}`;
+  }
   return `
     <div class="list-item">
       <div style="min-width:0;">
         <div style="font-weight:600;">${esc(tx.category || (tx.type === "transfer" ? "Перевод" : "Операция"))}</div>
-        <div class="text-muted" style="font-size:12px;">${tx.date} • ${acc ? esc(acc.name) + (acc.archived ? " (архив)" : "") : "Счёт удалён"}${tx.note ? ` • ${esc(tx.note)}` : ""}</div>
+        <div class="text-muted" style="font-size:12px;">${tx.date} • ${routeLabel}${tx.note ? ` • ${esc(tx.note)}` : ""}</div>
       </div>
       <div style="display:flex;align-items:center;gap:6px;flex-shrink:0;">
         <div style="text-align:right;">

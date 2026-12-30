@@ -3,12 +3,29 @@
 // =========================================================================
 import { esc, todayISO, offsetISO, dateToLocalISO, calcSleepDurationMin, fmtDuration } from "../utils.js";
 import { store } from "../state.js";
-import { convertAmount, fmtMoney, isHabitScheduled, isHabitDone } from "../selectors.js";
+import { convertAmount, fmtMoney, isHabitScheduled, isHabitDone, getSleepTargetMin } from "../selectors.js";
+
+export function getSleepThresholdLabels(targetMin = 420) {
+  const safeTarget = Math.min(720, Math.max(240, Math.round(Number(targetMin) || 420)));
+  const warnMin = Math.max(180, safeTarget - 60);
+  const fmtShort = (min) => {
+    const h = Math.floor(min / 60);
+    const m = min % 60;
+    return m ? `${h}ч ${m}м` : `${h}ч`;
+  };
+  return {
+    targetMin: safeTarget,
+    warnMin,
+    targetLabel: fmtShort(safeTarget),
+    warnLabel: fmtShort(warnMin)
+  };
+}
 
 export function renderInsights() {
   const base = store.state.settings.baseCurrency;
   if (!/^\d{4}-\d{2}$/.test(store.insightsMonth || "")) store.insightsMonth = todayISO().slice(0, 7);
   const m = store.insightsMonth;
+  const sleepTh = getSleepThresholdLabels(getSleepTargetMin());
 
   const mTx = store.state.transactions.filter(tx => tx.date.startsWith(m));
   const mInc = mTx.filter(tx => tx.type === "income").reduce((s, tx) => s + convertAmount(tx.amount, tx.currency, base), 0);
@@ -52,9 +69,9 @@ export function renderInsights() {
   const checkinsMap = store.state.dailyCheckins || {};
   const sleepFiltered = store.insightsScope === "month" ? mSleep : store.state.sleepLogs;
   const sleepBuckets = {
-    low: { label: "Недосып (< 6ч)", ratings: [], color: "var(--red)" },
-    mid: { label: "Средне (6–7ч)", ratings: [], color: "var(--amber)" },
-    good: { label: "Хороший сон (≥ 7ч)", ratings: [], color: "var(--green)" }
+    low: { label: `Недосып (< ${sleepTh.warnLabel})`, ratings: [], color: "var(--red)" },
+    mid: { label: `Средне (${sleepTh.warnLabel}–${sleepTh.targetLabel})`, ratings: [], color: "var(--amber)" },
+    good: { label: `Хороший сон (≥ ${sleepTh.targetLabel})`, ratings: [], color: "var(--green)" }
   };
   const sleepQualBuckets = {
     low: { label: "Качество сна 1–3 ⭐", ratings: [], color: "var(--amber)" },
@@ -67,8 +84,8 @@ export function renderInsights() {
     sleepPairsCount++;
     const dur = calcSleepDurationMin(s.bedtime, s.waketime);
     const r = Number(ch.rating);
-    if (dur < 360) sleepBuckets.low.ratings.push(r);
-    else if (dur < 420) sleepBuckets.mid.ratings.push(r);
+    if (dur < sleepTh.warnMin) sleepBuckets.low.ratings.push(r);
+    else if (dur < sleepTh.targetMin) sleepBuckets.mid.ratings.push(r);
     else sleepBuckets.good.ratings.push(r);
 
     if (s.quality) {
@@ -86,8 +103,8 @@ export function renderInsights() {
     const diffNum = Math.round(rawDiff * 10) / 10;
     const diffStr = Math.abs(diffNum) < 0.05 ? "0.0" : diffNum.toFixed(1);
     sleepInsightText = diffNum > 0
-      ? `В дни со сном ≥ 7ч твоя оценка дня в среднем выше на <b>+${diffStr}</b> балла по сравнению с недосыпом (&lt; 6ч).`
-      : `Существенной разницы между недосыпом и сном ≥ 7ч пока не выявлено (${diffStr} балла).`;
+      ? `В дни со сном ≥ ${sleepTh.targetLabel} твоя оценка дня в среднем выше на <b>+${diffStr}</b> балла по сравнению с недосыпом (&lt; ${sleepTh.warnLabel}).`
+      : `Существенной разницы между недосыпом и сном ≥ ${sleepTh.targetLabel} пока не выявлено (${diffStr} балла).`;
   } else if (sleepPairsCount > 0) {
     sleepInsightText = `Собрано ${sleepPairsCount} совпадений сна и оценки дня. Записывай сон и оценку дня чаще для точного сравнения всех диапазонов.`;
   }
@@ -152,8 +169,8 @@ export function renderInsights() {
   sleepFiltered.forEach(s => {
     const dur = calcSleepDurationMin(s.bedtime, s.waketime);
     const exp = dailyExpMap[s.date] || 0;
-    if (dur < 360) lowSleepExp.push(exp);
-    else if (dur >= 420) goodSleepExp.push(exp);
+    if (dur < sleepTh.warnMin) lowSleepExp.push(exp);
+    else if (dur >= sleepTh.targetMin) goodSleepExp.push(exp);
   });
   const lowMoodExp = [];
   const highMoodExp = [];
@@ -324,8 +341,8 @@ export function renderInsights() {
               <div style="background:var(--bg);border:1px solid var(--border);border-radius:10px;padding:10px 12px;">
                 <div class="kpi-label">Средние расходы в день по длительности сна</div>
                 <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;">
-                  <span>Недосып &lt; 6ч (${lowSleepExp.length}): <b>${avgLowSleepExp !== null ? fmtMoney(avgLowSleepExp, base) : "—"}</b></span>
-                  <span>Сон ≥ 7ч (${goodSleepExp.length}): <b>${avgGoodSleepExp !== null ? fmtMoney(avgGoodSleepExp, base) : "—"}</b></span>
+                  <span>Недосып &lt; ${sleepTh.warnLabel} (${lowSleepExp.length}): <b>${avgLowSleepExp !== null ? fmtMoney(avgLowSleepExp, base) : "—"}</b></span>
+                  <span>Сон ≥ ${sleepTh.targetLabel} (${goodSleepExp.length}): <b>${avgGoodSleepExp !== null ? fmtMoney(avgGoodSleepExp, base) : "—"}</b></span>
                 </div>
               </div>
               <div style="background:var(--bg);border:1px solid var(--border);border-radius:10px;padding:10px 12px;">

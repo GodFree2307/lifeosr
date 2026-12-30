@@ -93,7 +93,7 @@
   <button class="fab-main" id="fab-main" onclick="toggleFab()" aria-label="Быстрое добавление">+</button>
 </div>
 
-<div class="modal-backdrop" id="modal-backdrop" onclick="if(event.target===this) closeModal()">
+<div class="modal-backdrop" id="modal-backdrop" onclick="if(event.target===this) requestCloseModal(true)">
   <div class="modal" id="modal-content"></div>
 </div>
 <div class="sleep-tooltip" id="sleep-tooltip"></div>

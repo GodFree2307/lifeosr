@@ -7,6 +7,8 @@ import { store, registerStateHooks } from "./js/state.js";
 import {
   registerOnCloseModal,
   registerUiRender,
+  requestCloseModal,
+  dismissModalDirtyPrompt,
   closeModal,
   executePendingConfirm,
   showToast,
@@ -170,6 +172,8 @@ Object.assign(window, {
   goPage,
   openDayInHabits,
   closeModal,
+  requestCloseModal,
+  dismissModalDirtyPrompt,
   executePendingConfirm,
   toggleFab,
   toggleTheme,
@@ -180,6 +184,7 @@ Object.assign(window, {
   // Global Search
   openSearchModal: searchActions.openSearchModal,
   onSearchInput: searchActions.onSearchInput,
+  onSearchKeyDown: searchActions.onSearchKeyDown,
   searchJump: searchActions.searchJump,
 
   // Sync & Auth
@@ -263,6 +268,7 @@ Object.assign(window, {
   openHabitModal: habitsActions.openHabitModal,
   saveHabit: habitsActions.saveHabit,
   addTask: habitsActions.addTask,
+  rescheduleOverdueTasks: habitsActions.rescheduleOverdueTasks,
   toggleTask: habitsActions.toggleTask,
   toggleTaskPriority: habitsActions.toggleTaskPriority,
   openTaskEditModal: habitsActions.openTaskEditModal,
@@ -316,6 +322,7 @@ Object.assign(window, {
   saveDailyReminderSettings: settingsActions.saveDailyReminderSettings,
   testDailyReminder: settingsActions.testDailyReminder,
   openBackupModal: settingsActions.openBackupModal,
+  snoozeBackupReminder: settingsActions.snoozeBackupReminder,
   pruneDeletedIds: settingsActions.pruneDeletedIds,
   exportJSON: settingsActions.exportJSON,
   importJSON: settingsActions.importJSON,
@@ -356,7 +363,7 @@ document.addEventListener("keydown", (e) => {
   }
   if (e.key === "Escape") {
     const modal = document.getElementById("modal-backdrop");
-    if (modal && modal.classList.contains("open")) closeModal();
+    if (modal && modal.classList.contains("open")) requestCloseModal(true);
     else {
       const fabMenu = document.getElementById("fab-menu");
       if (fabMenu && fabMenu.classList.contains("open")) toggleFab(false);

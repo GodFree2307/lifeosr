@@ -218,12 +218,30 @@ export function getOrderedTransactions() {
   return store.state.transactions
     .map((tx, idx) => ({ tx, idx }))
     .sort((a, b) => {
-      const ta = a.tx.createdAt || 0;
-      const tb = b.tx.createdAt || 0;
+      const dateCmp = (b.tx.date || "").localeCompare(a.tx.date || "");
+      if (dateCmp !== 0) return dateCmp;
+      const ta = a.tx.createdAt || a.tx.updatedAt || 0;
+      const tb = b.tx.createdAt || b.tx.updatedAt || 0;
       if (ta !== tb) return tb - ta;
       return b.idx - a.idx;
     })
     .map(x => x.tx);
+}
+
+export function getTodayAndMonthSpend(today = todayISO()) {
+  const base = store.state.settings.baseCurrency;
+  const curMonth = today.slice(0, 7);
+  let todayExp = 0;
+  let monthExp = 0;
+  (store.state.transactions || []).forEach(tx => {
+    if (tx.type !== "expense") return;
+    const d = tx.date || "";
+    if (!d.startsWith(curMonth)) return;
+    const amt = convertAmount(tx.amount, tx.currency, base);
+    monthExp += amt;
+    if (d === today) todayExp += amt;
+  });
+  return { base, todayExp: roundMoney(todayExp), monthExp: roundMoney(monthExp) };
 }
 
 export function getFreeMoneyStats() {
@@ -289,7 +307,7 @@ export function filterTransactionsList(list) {
       return false;
     }
     if (f.type !== "all" && tx.type !== f.type) return false;
-    if (f.accountId !== "all" && tx.accountId !== f.accountId) return false;
+    if (f.accountId !== "all" && tx.accountId !== f.accountId && !(tx.type === "transfer" && tx.toAccountId === f.accountId)) return false;
     if (f.category !== "all" && (tx.category || "").trim() !== f.category) return false;
     if (q && !(tx.category || "").toLowerCase().includes(q) && !(tx.note || "").toLowerCase().includes(q)) return false;
     return true;

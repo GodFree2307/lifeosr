@@ -194,18 +194,54 @@ function buildSearchResultsHtml(rawQuery) {
   `).join("");
 }
 
+let activeSearchIdx = 0;
+
+function syncActiveSearchItem() {
+  const items = [...document.querySelectorAll("#search-results .search-result-item")];
+  if (!items.length) {
+    activeSearchIdx = 0;
+    return;
+  }
+  activeSearchIdx = ((activeSearchIdx % items.length) + items.length) % items.length;
+  items.forEach((el, i) => el.classList.toggle("active", i === activeSearchIdx));
+  items[activeSearchIdx]?.scrollIntoView?.({ block: "nearest" });
+}
+
+export function onSearchKeyDown(e) {
+  const items = [...document.querySelectorAll("#search-results .search-result-item")];
+  if (!items.length) return;
+  if (e.key === "ArrowDown") {
+    e.preventDefault();
+    activeSearchIdx = (activeSearchIdx + 1) % items.length;
+    syncActiveSearchItem();
+  } else if (e.key === "ArrowUp") {
+    e.preventDefault();
+    activeSearchIdx = (activeSearchIdx - 1 + items.length) % items.length;
+    syncActiveSearchItem();
+  } else if (e.key === "Enter") {
+    const active = items[activeSearchIdx] || items[0];
+    if (active) {
+      e.preventDefault();
+      searchJump(active.dataset.kind, active.dataset.id);
+    }
+  }
+}
+
 export function openSearchModal() {
+  activeSearchIdx = 0;
   openModal(`
     <div class="modal-header" style="margin-bottom:10px;">
       <h3 class="modal-title">🔍 Глобальный поиск</h3>
       <button class="modal-close" onclick="closeModal()" aria-label="Закрыть">×</button>
     </div>
     <div class="field" style="margin-bottom:10px;">
-      <input id="global-search-input" type="search" placeholder="Поиск операций, привычек, тренировок, сна, задач..." oninput="onSearchInput(this.value)" autocomplete="off" />
+      <input id="global-search-input" type="search" placeholder="Поиск операций, привычек, тренировок, сна, задач..." oninput="onSearchInput(this.value)" onkeydown="onSearchKeyDown(event)" autocomplete="off" />
+      <div class="text-muted" style="font-size:11px;margin-top:4px;">↑↓ выбор • Enter переход • Esc закрыть</div>
     </div>
     <div id="search-results" class="search-results">${renderQuickActionsHtml()}</div>
   `);
   requestAnimationFrame(() => {
+    syncActiveSearchItem();
     const inp = document.getElementById("global-search-input");
     if (inp) inp.focus();
   });
@@ -215,6 +251,8 @@ export function onSearchInput(val) {
   const wrap = document.getElementById("search-results");
   if (!wrap) return;
   wrap.innerHTML = buildSearchResultsHtml(val);
+  activeSearchIdx = 0;
+  syncActiveSearchItem();
 }
 
 export function searchJump(kind, id) {

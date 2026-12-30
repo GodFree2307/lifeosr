@@ -144,7 +144,7 @@ export function setDayRating(iso, val) {
   if (!store.state.dailyCheckins) store.state.dailyCheckins = {};
   const cur = store.state.dailyCheckins[iso] || { rating: 0, note: "" };
   const noteEl = document.getElementById("day-note-input");
-  const curNote = noteEl ? noteEl.value.trim().slice(0, 100) : (cur.note || "");
+  const curNote = (noteEl && (!noteEl.dataset.iso || noteEl.dataset.iso === iso)) ? noteEl.value.trim().slice(0, 100) : (cur.note || "");
   store.state.dailyCheckins[iso] = { ...cur, note: curNote, rating: cur.rating === val ? 0 : val, updatedAt: Date.now() };
   saveState();
 }
@@ -251,10 +251,31 @@ export function addTask() {
   if (!input) return;
   const text = input.value.trim();
   if (!text) return;
+  const preset = document.getElementById("new-task-due-preset")?.value || "";
+  const t = todayISO();
+  const dueDate = preset === "today" ? t : preset === "tomorrow" ? offsetISO(1, t) : "";
   if (!Array.isArray(store.state.tasks)) store.state.tasks = [];
-  store.state.tasks.push({ id: uid(), text, done: false, priority: false, date: todayISO(), updatedAt: Date.now() });
+  store.state.tasks.push({ id: uid(), text, done: false, priority: false, date: t, dueDate, updatedAt: Date.now() });
   saveState();
   requestAnimationFrame(() => document.getElementById("new-task-input")?.focus());
+}
+
+export function rescheduleOverdueTasks() {
+  const t = todayISO();
+  const overdue = (store.state.tasks || []).filter(tk => !tk.done && tk.dueDate && tk.dueDate < t);
+  if (!overdue.length) return;
+  const snap = captureSnapshot();
+  const now = Date.now();
+  overdue.forEach(tk => {
+    tk.dueDate = t;
+    delete tk._demo;
+    tk.updatedAt = now;
+  });
+  saveState();
+  showToast(`Перенесено на сегодня задач: ${overdue.length}`, {
+    type: "success",
+    undo: () => restoreUndoSnapshot(snap)
+  });
 }
 
 export function toggleTask(id) {
@@ -278,6 +299,8 @@ export function toggleTaskPriority(id) {
 export function openTaskEditModal(id) {
   const tk = (store.state.tasks || []).find(t => t.id === id);
   if (!tk) return;
+  const t = todayISO();
+  const tomorrow = offsetISO(1, t);
   openModal(`
     <div class="modal-header">
       <h3 class="modal-title">Редактировать задачу</h3>
@@ -287,6 +310,15 @@ export function openTaskEditModal(id) {
       <div class="field">
         <label>Текст задачи</label>
         <input id="tk-text" required value="${esc(tk.text || "")}" />
+      </div>
+      <div class="field">
+        <label>Срок (необязательно)</label>
+        <input id="tk-due" type="date" value="${esc(tk.dueDate || "")}" />
+        <div class="chip-row">
+          <button type="button" class="cat-chip" onclick="document.getElementById('tk-due').value='${t}'">Сегодня</button>
+          <button type="button" class="cat-chip" onclick="document.getElementById('tk-due').value='${tomorrow}'">Завтра</button>
+          <button type="button" class="cat-chip" onclick="document.getElementById('tk-due').value=''">Убрать срок</button>
+        </div>
       </div>
       <div class="field">
         <label style="display:flex;align-items:center;gap:8px;color:var(--text);cursor:pointer;">
@@ -306,6 +338,7 @@ export function saveTaskEdit(e, id) {
   const text = (document.getElementById("tk-text")?.value || "").trim();
   if (!text) return showToast("Введите текст задачи.", { type: "error" });
   tk.text = text;
+  tk.dueDate = (document.getElementById("tk-due")?.value || "").trim();
   tk.priority = Boolean(document.getElementById("tk-prio")?.checked);
   delete tk._demo;
   tk.updatedAt = Date.now();

@@ -8,6 +8,8 @@ import { store } from "./state.js";
 let onCloseModalHook = () => {};
 let onRenderUiHook = () => {};
 let pendingConfirmFn = null;
+let modalDirty = false;
+let modalDirtyPromptVisible = false;
 
 export function registerOnCloseModal(fn) {
   if (typeof fn === "function") onCloseModalHook = fn;
@@ -21,12 +23,63 @@ export function openModal(html) {
   const content = document.getElementById("modal-content");
   const bd = document.getElementById("modal-backdrop");
   if (!content || !bd) return;
+  modalDirty = false;
+  modalDirtyPromptVisible = false;
   content.innerHTML = html;
   bd.classList.add("open");
+
+  const form = content.querySelector("form");
+  if (form) {
+    const markDirty = (e) => {
+      if (e.target && e.target.id === "global-search-input") return;
+      modalDirty = true;
+    };
+    form.addEventListener("input", markDirty);
+    form.addEventListener("change", markDirty);
+  }
+
+  if (!content.querySelector(".wheel-picker") && !content.querySelector("#global-search-input")) {
+    requestAnimationFrame(() => {
+      const firstInput = content.querySelector('input:not([type="hidden"]):not([type="date"]):not([type="checkbox"]):not([type="file"]):not([disabled])');
+      if (firstInput && firstInput.offsetParent !== null) firstInput.focus();
+    });
+  }
+}
+
+export function dismissModalDirtyPrompt() {
+  const bar = document.querySelector("#modal-content .modal-dirty-bar");
+  if (bar) bar.remove();
+  modalDirtyPromptVisible = false;
+}
+
+export function requestCloseModal(interactive = false) {
+  if (!interactive || !modalDirty || modalDirtyPromptVisible) {
+    closeModal();
+    return;
+  }
+  const content = document.getElementById("modal-content");
+  if (!content) {
+    closeModal();
+    return;
+  }
+  modalDirtyPromptVisible = true;
+  const bar = document.createElement("div");
+  bar.className = "modal-dirty-bar";
+  bar.innerHTML = `
+    <span>⚠️ Есть несохранённые изменения</span>
+    <div style="display:flex;gap:6px;flex-shrink:0;">
+      <button type="button" class="btn btn-xs" onclick="dismissModalDirtyPrompt()">Остаться</button>
+      <button type="button" class="btn btn-xs btn-danger-solid" onclick="closeModal()">Закрыть</button>
+    </div>
+  `;
+  content.insertBefore(bar, content.firstChild);
+  content.scrollTop = 0;
 }
 
 export function closeModal() {
   pendingConfirmFn = null;
+  modalDirty = false;
+  modalDirtyPromptVisible = false;
   onCloseModalHook();
   const bd = document.getElementById("modal-backdrop");
   if (bd) bd.classList.remove("open");
