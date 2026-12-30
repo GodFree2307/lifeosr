@@ -251,3 +251,11 @@ export function fmtBytes(bytes) {
   if (n < 1024 * 1024) return `${(n / 1024).toFixed(1).replace(/\.0$/, "")} КБ`;
   return `${(n / (1024 * 1024)).toFixed(2)} МБ`;
 }
+
+export function parseActionHash(hash) {
+  const raw = String(hash || "").replace(/^#\/?/, "").trim().toLowerCase();
+  if (raw === "action/tx") return { page: "finance", action: "tx" };
+  if (raw === "action/sleep") return { page: "sleep", action: "sleep" };
+  if (raw === "action/workout") return { page: "workouts", action: "workout" };
+  return null;
+}

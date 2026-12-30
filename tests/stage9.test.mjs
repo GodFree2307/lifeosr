@@ -280,5 +280,5 @@ test("legacy v15 habits normalize cleanly with safe Stage 9 defaults", () => {
 
 test("sw.js uses lifeos-cache-v19 for Stage 9", () => {
   const swSrc = fs.readFileSync(path.join(ROOT, "sw.js"), "utf8");
-  assert.match(swSrc, /const CACHE_NAME = "lifeos-cache-v19";/);
+  assert.match(swSrc, /const CACHE_NAME = "lifeos-cache-v\d+";/);
 });

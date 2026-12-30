@@ -1,7 +1,7 @@
 // =========================================================================
 // ХРАНИЛИЩЕ СОСТОЯНИЯ, МИГРАЦИИ, SMART MERGE И UNDO-СНИМКИ
 // =========================================================================
-import { STORAGE_KEY, PRIVACY_KEY, DATA_COLLECTIONS } from "./constants.js";
+import { STORAGE_KEY, PRIVACY_KEY, ALWAYS_PRIVACY_KEY, DATA_COLLECTIONS } from "./constants.js";
 import { todayISO, offsetISO, roundMoney } from "./utils.js";
 
 export function createEmptyState(prevSettings = null) {
@@ -19,7 +19,8 @@ export function createEmptyState(prevSettings = null) {
       ratesToRUB: { RUB: 1, KZT: 0.19, USD: 92, EUR: 100 },
       weeklyWorkoutTarget: 3,
       activeSleepStart: null,
-      customSleepTags: []
+      customSleepTags: [],
+      alwaysStartPrivate: false
     },
     netWorthSnapshots: [],
     budgets: [],
@@ -55,7 +56,8 @@ export function createDefaultState() {
       ratesToRUB: { RUB: 1, KZT: 0.19, USD: 92, EUR: 100 },
       weeklyWorkoutTarget: 3,
       activeSleepStart: null,
-      customSleepTags: []
+      customSleepTags: [],
+      alwaysStartPrivate: false
     },
     netWorthSnapshots: [],
     budgets: [],
@@ -141,6 +143,7 @@ export function normalizeState(s) {
     if (s.settings.weeklyWorkoutTarget === undefined) s.settings.weeklyWorkoutTarget = 3;
     if (s.settings.activeSleepStart === undefined) s.settings.activeSleepStart = null;
     if (!Array.isArray(s.settings.customSleepTags)) s.settings.customSleepTags = [];
+    if (s.settings.alwaysStartPrivate === undefined) s.settings.alwaysStartPrivate = false;
   }
   DATA_COLLECTIONS.forEach(k => {
     if (!Array.isArray(s[k])) s[k] = [];
@@ -366,14 +369,20 @@ function loadLocalState() {
   return createDefaultState();
 }
 
+const loadedState = loadLocalState();
+const startPrivate = Boolean(
+  (typeof localStorage !== "undefined" && (localStorage.getItem(ALWAYS_PRIVACY_KEY) === "1" || localStorage.getItem(PRIVACY_KEY) === "1"))
+  || (loadedState && loadedState.settings && loadedState.settings.alwaysStartPrivate)
+);
+
 export const store = {
-  state: loadLocalState(),
+  state: loadedState,
   currentPage: "dashboard",
   financeTab: "overview",
   habitDate: todayISO(),
   habitChartDays: 14,
   heatmapMode: "habits", // habits | rating
-  privacyMode: typeof localStorage !== "undefined" ? localStorage.getItem(PRIVACY_KEY) === "1" : false,
+  privacyMode: startPrivate,
   selectedExercise: "",
   exerciseMetric: "auto", // auto | tonnage | maxWeight | volume
   bodyChartMetric: "weight", // weight | fat | muscle

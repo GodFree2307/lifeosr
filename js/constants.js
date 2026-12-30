@@ -6,6 +6,7 @@ export const SYNC_CODE_KEY = "lifeos_sync_code";
 export const AUTH_MODE_KEY = "lifeos_auth_enabled";
 export const THEME_KEY = "lifeos_theme";
 export const PRIVACY_KEY = "lifeos_privacy";
+export const ALWAYS_PRIVACY_KEY = "lifeos_always_privacy";
 export const ACCENT_KEY = "lifeos_accent";
 export const LAST_BACKUP_KEY = "lifeos_last_backup_at";
 export const LAST_SYNC_KEY = "lifeos_last_sync_at";

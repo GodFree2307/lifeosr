@@ -1,4 +1,4 @@
-const CACHE_NAME = "lifeos-cache-v19";
+const CACHE_NAME = "lifeos-cache-v20";
 const NETWORK_TIMEOUT_MS = 3500;
 const CORE_ASSETS = [
   "./",
@@ -13,6 +13,7 @@ const CORE_ASSETS = [
   "./icons/apple-touch-icon.png",
   "./js/constants.js",
   "./js/utils.js",
+  "./js/csv.js",
   "./js/charts.js",
   "./js/state.js",
   "./js/selectors.js",

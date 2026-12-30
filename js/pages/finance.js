@@ -168,6 +168,7 @@ export function renderFinanceHistory() {
         <div style="display:flex;gap:8px;flex-wrap:wrap;">
           ${hasActiveFilters ? `<button class="btn btn-sm" onclick="resetHistoryFilters()">✕ Сбросить</button>` : ""}
           <button class="btn btn-sm" onclick="openCategoryManagerModal()">🏷️ Категории</button>
+          <button class="btn btn-sm" onclick="openCsvImportModal()">📥 Импорт CSV</button>
           <button class="btn btn-sm" onclick="exportTransactionsCSV(true)">⬇️ Экспорт CSV</button>
           <button class="btn btn-sm btn-primary" onclick="openTxModal()">+ Операция</button>
         </div>

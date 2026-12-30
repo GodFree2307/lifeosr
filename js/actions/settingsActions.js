@@ -1,7 +1,7 @@
 // =========================================================================
 // ДЕЙСТВИЯ: ИНСАЙТЫ, ВНЕШНИЙ ВИД, УВЕДОМЛЕНИЯ, БЭКАП И СБРОС
 // =========================================================================
-import { ACCENT_KEY, ACCENT_PRESETS, DATA_COLLECTIONS, LAST_BACKUP_KEY, BACKUP_REMIND_SNOOZE_KEY } from "../constants.js";
+import { ACCENT_KEY, ACCENT_PRESETS, DATA_COLLECTIONS, LAST_BACKUP_KEY, BACKUP_REMIND_SNOOZE_KEY, PRIVACY_KEY, ALWAYS_PRIVACY_KEY } from "../constants.js";
 import { todayISO, dateToLocalISO, calcSleepDurationMin, fmtDuration, utf8ByteLength, fmtBytes } from "../utils.js";
 import {
   store,
@@ -25,7 +25,8 @@ import {
   closeModal,
   openConfirmModal,
   showToast,
-  applyAccent
+  applyAccent,
+  updatePrivacyUI
 } from "../ui.js";
 
 let renderFn = () => {};
@@ -246,11 +247,59 @@ export async function testDailyReminder() {
   else showToast("Не удалось показать уведомление — проверь настройки уведомлений для браузера.", { type: "error" });
 }
 
+export function setAlwaysStartPrivate(enabled) {
+  const flag = Boolean(enabled);
+  try { localStorage.setItem(ALWAYS_PRIVACY_KEY, flag ? "1" : "0"); } catch {}
+  if (!store.state.settings) store.state.settings = {};
+  store.state.settings.alwaysStartPrivate = flag;
+  store.state.settingsUpdatedAt = Date.now();
+  if (flag && !store.privacyMode) {
+    store.privacyMode = true;
+    try { localStorage.setItem(PRIVACY_KEY, "1"); } catch {}
+    updatePrivacyUI();
+  }
+  saveState();
+  openAppearanceModal();
+}
+
+export function openHotkeysModal() {
+  const rows = [
+    ["Ctrl/⌘ + K", "Глобальный поиск по разделам и записям"],
+    ["↑ / ↓ и Enter", "Выбор и переход в результатах поиска"],
+    ["1 – 6", "Переключение разделов (Обзор … Инсайты)"],
+    ["N", "Новая финансовая операция"],
+    ["P", "Включить / выключить режим приватности"],
+    ["?", "Открыть эту шпаргалку"],
+    ["Esc", "Закрыть модалку или меню быстрого добавления"]
+  ];
+  openModal(`
+    <div class="modal-header">
+      <h3 class="modal-title">⌨️ Горячие клавиши</h3>
+      <button class="modal-close" onclick="closeModal()" aria-label="Закрыть">×</button>
+    </div>
+    <div class="hotkeys-list">
+      ${rows.map(([k, desc]) => `
+        <div class="hotkey-row">
+          <span style="font-size:13px;">${desc}</span>
+          <kbd class="kbd-hint">${k}</kbd>
+        </div>
+      `).join("")}
+    </div>
+    <div class="text-muted" style="font-size:11.5px;margin-top:12px;">
+      Хоткеи <kbd class="kbd-hint">1–6</kbd>, <kbd class="kbd-hint">N</kbd>, <kbd class="kbd-hint">P</kbd>, <kbd class="kbd-hint">?</kbd> работают вне полей ввода и при закрытых модалках.
+    </div>
+  `);
+}
+
 export function openAppearanceModal() {
   const curAccent = localStorage.getItem(ACCENT_KEY) || "indigo";
   const isDark = document.documentElement.dataset.theme === "dark";
   const remEnabled = Boolean(store.state.settings && store.state.settings.dailyReminderEnabled);
   const remTime = (store.state.settings && store.state.settings.dailyReminderTime) || "21:00";
+  const alwaysPriv = Boolean(
+    (typeof localStorage !== "undefined" && localStorage.getItem(ALWAYS_PRIVACY_KEY) === "1")
+    || (store.state.settings && store.state.settings.alwaysStartPrivate)
+  );
   const perm = ("Notification" in window) ? Notification.permission : "unsupported";
 
   openModal(`
@@ -274,6 +323,14 @@ export function openAppearanceModal() {
           </button>
         `).join("")}
       </div>
+    </div>
+    <div style="margin-top:16px;padding-top:14px;border-top:1px solid var(--border);">
+      <div style="font-weight:600;margin-bottom:8px;">🙈 Приватность и удобство</div>
+      <label style="margin:0 0 10px;display:flex;align-items:center;gap:8px;color:var(--text);cursor:pointer;">
+        <input type="checkbox" id="always-private-cb" style="width:auto;" ${alwaysPriv ? "checked" : ""} onchange="setAlwaysStartPrivate(this.checked)" />
+        <span>Всегда запускать в режиме приватности</span>
+      </label>
+      <button type="button" class="btn btn-sm" onclick="openHotkeysModal()">⌨️ Горячие клавиши (?)</button>
     </div>
     <div style="margin-top:16px;padding-top:14px;border-top:1px solid var(--border);">
       <div style="font-weight:600;margin-bottom:8px;">🔔 Напоминание об отчёте за день</div>
@@ -329,6 +386,7 @@ export function openBackupModal() {
     <p style="margin-top:0;color:var(--text-muted);font-size:13px;">Можно скачать все данные в файл или восстановить из бэкапа.</p>
     <div class="stack" style="gap:10px;">
       <button class="btn btn-primary" onclick="exportJSON()">⬇️ Скачать бэкап (JSON)</button>
+      <button class="btn" onclick="openCsvImportModal()">📥 Импорт операций (CSV)</button>
       <button class="btn" onclick="exportTransactionsCSV(false)">📊 Экспорт операций (CSV для Excel)</button>
       <div>
         <label>Восстановить из файла JSON</label>

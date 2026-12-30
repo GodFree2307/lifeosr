@@ -2,7 +2,7 @@
 // LifeOS — Точка входа (ES-модули, zero-build)
 // =========================================================================
 import { THEME_KEY, ACCENT_KEY } from "./js/constants.js";
-import { todayISO } from "./js/utils.js";
+import { todayISO, parseActionHash } from "./js/utils.js";
 import { store, registerStateHooks } from "./js/state.js";
 import {
   registerOnCloseModal,
@@ -102,7 +102,23 @@ function updateActiveNavButtons() {
   });
 }
 
+let pendingShortcutAction = null;
+
+function runShortcutAction(action) {
+  if (action === "tx") financeTxActions.openTxModal();
+  else if (action === "sleep") sleepActions.openSleepModal();
+  else if (action === "workout") workoutsActions.openWorkoutModal();
+}
+
 function applyHashRoute() {
+  const act = parseActionHash(window.location.hash);
+  if (act) {
+    store.currentPage = act.page;
+    pendingShortcutAction = act.action;
+    updateActiveNavButtons();
+    syncUrlHash(true);
+    return true;
+  }
   const raw = (window.location.hash || "").replace(/^#\/?/, "").trim().toLowerCase();
   if (!raw) return false;
   const [page, tab] = raw.split("/");
@@ -261,6 +277,11 @@ Object.assign(window, {
   runQuickExpense: financePlanActions.runQuickExpense,
   deleteQuickExpense: financePlanActions.deleteQuickExpense,
   exportTransactionsCSV: financeTxActions.exportTransactionsCSV,
+  openCsvImportModal: financeTxActions.openCsvImportModal,
+  onCsvFileSelected: financeTxActions.onCsvFileSelected,
+  updateCsvWizardOption: financeTxActions.updateCsvWizardOption,
+  updateCsvColumnMap: financeTxActions.updateCsvColumnMap,
+  confirmCsvImport: financeTxActions.confirmCsvImport,
 
   // Habits & Tasks
   onDayNoteInput: habitsActions.onDayNoteInput,
@@ -348,6 +369,8 @@ Object.assign(window, {
   copyInsightsReview: settingsActions.copyInsightsReview,
   copyMonthlyReview: settingsActions.copyMonthlyReview,
   openAppearanceModal: settingsActions.openAppearanceModal,
+  setAlwaysStartPrivate: settingsActions.setAlwaysStartPrivate,
+  openHotkeysModal: settingsActions.openHotkeysModal,
   setAccentColor: settingsActions.setAccentColor,
   requestNotifPermission: settingsActions.requestNotifPermission,
   saveDailyReminderSettings: settingsActions.saveDailyReminderSettings,
@@ -370,6 +393,11 @@ const onBrowserRouteChange = () => {
     habitsActions.flushUnsavedDayNote();
     hideSleepTip();
     render();
+    if (pendingShortcutAction) {
+      const act = pendingShortcutAction;
+      pendingShortcutAction = null;
+      requestAnimationFrame(() => runShortcutAction(act));
+    }
   }
 };
 window.addEventListener("hashchange", onBrowserRouteChange);
@@ -386,6 +414,7 @@ applyAccent(localStorage.getItem(ACCENT_KEY) || "indigo");
 updatePrivacyUI();
 
 // --- Global keyboard, tooltip dismiss & midnight rollover ---
+const HOTKEY_PAGES = ["dashboard", "finance", "habits", "workouts", "sleep", "insights"];
 document.addEventListener("keydown", (e) => {
   if ((e.ctrlKey || e.metaKey) && e.key && e.key.toLowerCase() === "k") {
     e.preventDefault();
@@ -400,6 +429,27 @@ document.addEventListener("keydown", (e) => {
       if (fabMenu && fabMenu.classList.contains("open")) toggleFab(false);
     }
     hideSleepTip();
+    return;
+  }
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  const modalOpen = document.getElementById("modal-backdrop")?.classList.contains("open");
+  if (modalOpen) return;
+  const tgt = e.target;
+  const tag = tgt && tgt.tagName ? tgt.tagName.toUpperCase() : "";
+  if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || (tgt && tgt.isContentEditable)) return;
+
+  if (/^[1-6]$/.test(e.key)) {
+    e.preventDefault();
+    goPage(HOTKEY_PAGES[Number(e.key) - 1]);
+  } else if (e.code === "KeyN") {
+    e.preventDefault();
+    financeTxActions.openTxModal();
+  } else if (e.code === "KeyP") {
+    e.preventDefault();
+    togglePrivacy();
+  } else if (e.key === "?" || (e.shiftKey && e.code === "Slash")) {
+    e.preventDefault();
+    settingsActions.openHotkeysModal();
   }
 });
 document.addEventListener("pointerdown", (e) => {
@@ -428,6 +478,11 @@ if (!applyHashRoute()) {
 }
 render();
 updateSyncUI();
+if (pendingShortcutAction) {
+  const act = pendingShortcutAction;
+  pendingShortcutAction = null;
+  requestAnimationFrame(() => runShortcutAction(act));
+}
 financeMetaActions.recordCurrentNetWorthSnapshot();
 financeAccountActions.maybeAutoRefreshRates();
 settingsActions.checkBrowserNotifications();

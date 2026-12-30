@@ -32,5 +32,28 @@
       "type": "image/svg+xml",
       "purpose": "any"
     }
+  ],
+  "shortcuts": [
+    {
+      "name": "+ Операция",
+      "short_name": "Операция",
+      "description": "Быстро добавить доход, расход или перевод",
+      "url": "./#action/tx",
+      "icons": [{ "src": "./icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "Записать сон",
+      "short_name": "Сон",
+      "description": "Добавить запись сна и оценку качества",
+      "url": "./#action/sleep",
+      "icons": [{ "src": "./icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "Тренировка",
+      "short_name": "Спорт",
+      "description": "Начать или записать тренировку",
+      "url": "./#action/workout",
+      "icons": [{ "src": "./icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    }
   ]
 }

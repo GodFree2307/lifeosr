@@ -4,6 +4,12 @@
 import { CURRENCIES } from "../constants.js";
 import { esc, todayISO, uid, roundMoney, escapeCsvCell } from "../utils.js";
 import {
+  decodeCsvBuffer,
+  parseCsvRows,
+  guessCsvColumnMapping,
+  prepareCsvImportTransactions
+} from "../csv.js";
+import {
   store,
   markDeleted,
   saveState,
@@ -428,4 +434,275 @@ export function exportTransactionsCSV(useFilters = false) {
   a.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
   showToast(`Экспортировано операций: ${list.length}`, { type: "success", duration: 2800 });
+}
+
+// --- Stage 10: CSV Import Wizard (S2.7) ---
+let csvState = null;
+
+function buildCsvPrepared() {
+  if (!csvState || !csvState.parsed) return null;
+  const targetAccount = (store.state.accounts || []).find(a => a.id === csvState.accountId) || null;
+  return prepareCsvImportTransactions({
+    rows: csvState.parsed.rows,
+    mapping: csvState.mapping,
+    targetAccount,
+    existingTxs: store.state.transactions || [],
+    ratesToRUB: (store.state.settings && store.state.settings.ratesToRUB) || {},
+    positiveIsExpense: csvState.positiveIsExpense,
+    skipDuplicates: csvState.skipDuplicates
+  });
+}
+
+function reparseCsvBuffer(resetMapping = false) {
+  if (!csvState || !csvState.rawBuffer) return;
+  const { text, detectedEncoding } = decodeCsvBuffer(csvState.rawBuffer, csvState.encoding);
+  csvState.detectedEncoding = detectedEncoding;
+  const delimArg = csvState.delimiter === "auto" ? null : csvState.delimiter;
+  csvState.parsed = parseCsvRows(text, delimArg, csvState.hasHeader);
+  if (resetMapping || !csvState.mapping) {
+    csvState.mapping = guessCsvColumnMapping(csvState.parsed.headers);
+    if (csvState.mapping.type < 0 && csvState.mapping.amount >= 0) {
+      const sample = csvState.parsed.rows.slice(0, 10);
+      const anyNeg = sample.some(r => String(r[csvState.mapping.amount] || "").includes("-") || String(r[csvState.mapping.amount] || "").includes("−"));
+      csvState.positiveIsExpense = !anyNeg && sample.length > 0;
+    } else {
+      csvState.positiveIsExpense = false;
+    }
+  }
+}
+
+function renderCsvWizardBody() {
+  const wrap = document.getElementById("csv-wizard-body");
+  if (!wrap || !csvState) return;
+  if (!csvState.parsed) {
+    wrap.innerHTML = `<div class="text-muted" style="font-size:12.5px;padding:10px 0;">Выберите файл выписки (.csv или .txt) для предпросмотра и настройки колонок. Поддерживаются разделители <b>;</b> и <b>,</b>, кодировки <b>UTF-8</b> и <b>Windows-1251</b>.</div>`;
+    return;
+  }
+
+  const headers = csvState.parsed.headers || [];
+  const makeColOpts = (selIdx, required = false) => `
+    ${required ? `<option value="-1" ${selIdx < 0 ? "selected" : ""}>— Выберите —</option>` : `<option value="-1" ${selIdx < 0 ? "selected" : ""}>— Нет —</option>`}
+    ${headers.map((h, i) => `<option value="${i}" ${selIdx === i ? "selected" : ""}>${esc(h)}</option>`).join("")}
+  `;
+  const prep = buildCsvPrepared();
+  const canImport = prep && csvState.mapping.date >= 0 && csvState.mapping.amount >= 0 && prep.toImport.length > 0;
+  const previewRows = prep ? prep.allParsed.slice(0, 8) : [];
+  const acc = (store.state.accounts || []).find(a => a.id === csvState.accountId);
+
+  wrap.innerHTML = `
+    <div style="font-size:12px;color:var(--text-muted);margin-bottom:8px;">
+      Файл: <b>${esc(csvState.fileName)}</b> • Кодировка: <b>${csvState.detectedEncoding.toUpperCase()}</b> • Разделитель: <b>«${csvState.parsed.delimiter}»</b> • Строк данных: <b>${csvState.parsed.rows.length}</b>
+    </div>
+
+    <div class="form-row-3" style="margin-bottom:10px;">
+      <div class="field" style="margin-bottom:0;"><label>Дата *</label><select onchange="updateCsvColumnMap('date', this.value)">${makeColOpts(csvState.mapping.date, true)}</select></div>
+      <div class="field" style="margin-bottom:0;"><label>Сумма *</label><select onchange="updateCsvColumnMap('amount', this.value)">${makeColOpts(csvState.mapping.amount, true)}</select></div>
+      <div class="field" style="margin-bottom:0;"><label>Описание</label><select onchange="updateCsvColumnMap('note', this.value)">${makeColOpts(csvState.mapping.note)}</select></div>
+    </div>
+    <div class="form-row-3" style="margin-bottom:10px;">
+      <div class="field" style="margin-bottom:0;"><label>Категория</label><select onchange="updateCsvColumnMap('category', this.value)">${makeColOpts(csvState.mapping.category)}</select></div>
+      <div class="field" style="margin-bottom:0;"><label>Валюта</label><select onchange="updateCsvColumnMap('currency', this.value)">${makeColOpts(csvState.mapping.currency)}</select></div>
+      <div class="field" style="margin-bottom:0;"><label>Тип (опц.)</label><select onchange="updateCsvColumnMap('type', this.value)">${makeColOpts(csvState.mapping.type)}</select></div>
+    </div>
+
+    <div class="stack" style="gap:6px;margin-bottom:10px;font-size:12.5px;">
+      <label style="margin:0;display:flex;align-items:center;gap:8px;color:var(--text);cursor:pointer;">
+        <input type="checkbox" style="width:auto;" ${csvState.hasHeader ? "checked" : ""} onchange="updateCsvWizardOption('hasHeader', this.checked)" />
+        <span>Первая строка — заголовки колонок</span>
+      </label>
+      <label style="margin:0;display:flex;align-items:center;gap:8px;color:var(--text);cursor:pointer;">
+        <input type="checkbox" style="width:auto;" ${csvState.skipDuplicates ? "checked" : ""} onchange="updateCsvWizardOption('skipDuplicates', this.checked)" />
+        <span>Пропускать дубликаты (дата + сумма + описание)</span>
+      </label>
+      <label style="margin:0;display:flex;align-items:center;gap:8px;color:var(--text);cursor:pointer;">
+        <input type="checkbox" style="width:auto;" ${csvState.positiveIsExpense ? "checked" : ""} onchange="updateCsvWizardOption('positiveIsExpense', this.checked)" />
+        <span>Считать положительные суммы расходом (если нет типа и знака «−»)</span>
+      </label>
+      <label style="margin:0;display:flex;align-items:center;gap:8px;color:var(--text);cursor:pointer;">
+        <input type="checkbox" style="width:auto;" ${csvState.updateBalance ? "checked" : ""} onchange="updateCsvWizardOption('updateBalance', this.checked)" />
+        <span>Обновить баланс счёта ${acc ? `«${esc(acc.name)}»` : ""} на сумму операций</span>
+      </label>
+    </div>
+
+    ${prep ? `
+      <div class="csv-summary-bar">
+        <span>К импорту: <b class="text-green">${prep.toImport.length}</b></span>
+        <span>Дубликатов: <b class="${prep.duplicatesCount ? "text-amber" : ""}">${prep.duplicatesCount}</b></span>
+        ${prep.skippedInvalid ? `<span>Пропущено (ошибка): <b>${prep.skippedInvalid}</b></span>` : ""}
+        ${prep.skippedTransfers ? `<span>Переводы: <b>${prep.skippedTransfers}</b></span>` : ""}
+      </div>
+    ` : ""}
+
+    ${previewRows.length ? `
+      <div class="csv-preview-wrap">
+        <table class="csv-preview-table">
+          <thead>
+            <tr><th>Дата</th><th>Тип</th><th>Сумма</th><th>Категория</th><th>Описание</th><th>Статус</th></tr>
+          </thead>
+          <tbody>
+            ${previewRows.map(r => `
+              <tr class="${r.isDuplicate && csvState.skipDuplicates ? "csv-row-dup" : ""}">
+                <td class="money-nowrap">${r.date}</td>
+                <td>${r.type === "income" ? "Доход" : "Расход"}</td>
+                <td class="money-nowrap ${r.type === "income" ? "text-green" : "text-red"}">${r.type === "income" ? "+" : "−"}${r.amount} ${r.currency}</td>
+                <td>${esc(r.category)}</td>
+                <td>${esc(r.note || "—")}</td>
+                <td>${r.isDuplicate ? (csvState.skipDuplicates ? `<span class="badge badge-amber">Дубль</span>` : `<span class="badge badge-accent">Повтор</span>`) : `<span class="badge badge-green">Ок</span>`}</td>
+              </tr>
+            `).join("")}
+          </tbody>
+        </table>
+      </div>
+      ${prep.allParsed.length > previewRows.length ? `<div class="text-muted" style="font-size:11.5px;margin-top:4px;">Показаны первые ${previewRows.length} из ${prep.allParsed.length} распознанных строк.</div>` : ""}
+    ` : `<div class="text-muted" style="font-size:12.5px;padding:8px 0;">Нет распознанных строк — проверьте маппинг колонок «Дата» и «Сумма».</div>`}
+
+    <div style="display:flex;gap:8px;margin-top:14px;">
+      <button type="button" class="btn btn-primary" style="flex:1;" ${canImport ? "" : "disabled"} onclick="confirmCsvImport()">📥 Импортировать (${prep ? prep.toImport.length : 0})</button>
+      <button type="button" class="btn" onclick="closeModal()">Отмена</button>
+    </div>
+  `;
+}
+
+export function openCsvImportModal() {
+  const activeAccs = getOrderedAccounts();
+  if (!activeAccs.length) {
+    showToast("Нет активных счетов. Сначала создайте счёт.", { type: "error" });
+    return;
+  }
+  const defId = store.state.settings.defaultAccountId;
+  const targetAcc = activeAccs.find(a => a.id === defId) || activeAccs[0];
+  csvState = {
+    rawBuffer: null,
+    fileName: "",
+    encoding: "auto",
+    detectedEncoding: "utf-8",
+    delimiter: "auto",
+    hasHeader: true,
+    accountId: targetAcc.id,
+    skipDuplicates: true,
+    positiveIsExpense: false,
+    updateBalance: true,
+    parsed: null,
+    mapping: null
+  };
+
+  openModal(`
+    <div id="csv-import-modal">
+      <div class="modal-header">
+        <h3 class="modal-title">📥 Импорт операций из CSV</h3>
+        <button class="modal-close" onclick="closeModal()" aria-label="Закрыть">×</button>
+      </div>
+      <div class="field">
+        <label>Файл CSV / выписка банка</label>
+        <input id="csv-file-input" type="file" accept=".csv,.txt,text/csv" onchange="onCsvFileSelected(event)" />
+      </div>
+      <div class="form-row-3" style="margin-bottom:10px;">
+        <div class="field" style="margin-bottom:0;">
+          <label>Целевой счёт</label>
+          <select id="csv-account-select" onchange="updateCsvWizardOption('accountId', this.value)">
+            ${activeAccs.map(a => `<option value="${a.id}" ${a.id === targetAcc.id ? "selected" : ""}>${esc(a.name)} (${a.currency})</option>`).join("")}
+          </select>
+        </div>
+        <div class="field" style="margin-bottom:0;">
+          <label>Кодировка</label>
+          <select id="csv-encoding-select" onchange="updateCsvWizardOption('encoding', this.value)">
+            <option value="auto" selected>Авто (UTF-8 / 1251)</option>
+            <option value="utf-8">UTF-8</option>
+            <option value="windows-1251">Windows-1251</option>
+          </select>
+        </div>
+        <div class="field" style="margin-bottom:0;">
+          <label>Разделитель</label>
+          <select id="csv-delimiter-select" onchange="updateCsvWizardOption('delimiter', this.value)">
+            <option value="auto" selected>Авто (; / ,)</option>
+            <option value=";">Точка с запятой (;)</option>
+            <option value=",">Запятая (,)</option>
+          </select>
+        </div>
+      </div>
+      <div id="csv-wizard-body"></div>
+    </div>
+  `);
+  renderCsvWizardBody();
+}
+
+export async function onCsvFileSelected(e) {
+  const file = e?.target?.files?.[0];
+  if (!file || !csvState) return;
+  try {
+    const buf = await file.arrayBuffer();
+    csvState.rawBuffer = buf;
+    csvState.fileName = file.name || "statement.csv";
+    reparseCsvBuffer(true);
+    renderCsvWizardBody();
+  } catch (err) {
+    showToast("Не удалось прочитать CSV: " + (err?.message || "ошибка"), { type: "error" });
+  }
+}
+
+export function updateCsvWizardOption(key, val) {
+  if (!csvState) return;
+  csvState[key] = val;
+  if (key === "encoding" || key === "delimiter" || key === "hasHeader") {
+    reparseCsvBuffer(key === "delimiter" || key === "hasHeader");
+  }
+  renderCsvWizardBody();
+}
+
+export function updateCsvColumnMap(field, colIdx) {
+  if (!csvState || !csvState.mapping) return;
+  csvState.mapping[field] = Number(colIdx);
+  renderCsvWizardBody();
+}
+
+export function confirmCsvImport() {
+  if (!csvState || !csvState.parsed) return;
+  const targetAccount = (store.state.accounts || []).find(a => a.id === csvState.accountId);
+  if (!targetAccount) {
+    showToast("Выберите целевой счёт.", { type: "error" });
+    return;
+  }
+  const prep = buildCsvPrepared();
+  if (!prep || !prep.toImport.length) {
+    showToast("Нет операций для импорта.", { type: "warn" });
+    return;
+  }
+  const snap = captureSnapshot();
+  const now = Date.now();
+  const createdIds = [];
+  let balDelta = 0;
+
+  prep.toImport.forEach((item, idx) => {
+    const id = uid();
+    createdIds.push(id);
+    store.state.transactions.push({
+      id,
+      date: item.date,
+      type: item.type,
+      accountId: targetAccount.id,
+      amount: item.amount,
+      currency: item.currency,
+      accountAmount: item.accountAmount,
+      category: item.category,
+      note: item.note,
+      createdAt: now + idx,
+      updatedAt: now
+    });
+    balDelta += item.type === "income" ? item.accountAmount : -item.accountAmount;
+  });
+
+  if (csvState.updateBalance && Math.abs(balDelta) > 1e-9) {
+    targetAccount.balance = roundMoney((Number(targetAccount.balance) || 0) + balDelta);
+    targetAccount.updatedAt = now;
+  }
+
+  const importedCount = prep.toImport.length;
+  const skippedDup = csvState.skipDuplicates ? prep.duplicatesCount : 0;
+  csvState = null;
+  closeModal();
+  saveState();
+  showToast(
+    `Импортировано операций: ${importedCount}${skippedDup ? ` (пропущено дублей: ${skippedDup})` : ""}`,
+    { type: "success", duration: 6000, undo: () => restoreUndoSnapshot(snap, createdIds) }
+  );
 }
