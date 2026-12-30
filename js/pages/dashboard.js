@@ -2,7 +2,7 @@
 // СТРАНИЦА: ОБЗОР (DASHBOARD)
 // =========================================================================
 import { DAY_RATINGS, LAST_BACKUP_KEY, BACKUP_REMIND_SNOOZE_KEY } from "../constants.js";
-import { esc, todayISO, offsetISO, calcSleepDurationMin, fmtDuration } from "../utils.js";
+import { esc, todayISO, offsetISO, calcSleepDurationMin, fmtDuration, formatClockFromDate } from "../utils.js";
 import { store, hasRealUserData, hasDemoItems } from "../state.js";
 import {
   getTotalsInBase,
@@ -147,6 +147,23 @@ export function renderDashboard() {
     ${backupBanner}
     ${banners}
 
+    ${(() => {
+      const activeStart = Number(store.state.settings && store.state.settings.activeSleepStart) || 0;
+      if (!(activeStart > 0)) return "";
+      const elapsedMin = Math.max(1, Math.round((Date.now() - activeStart) / 60000));
+      return `
+        <div class="sleep-tracker-banner">
+          <div>
+            <b>😴 Идёт запись сна</b> — отбой в <b>${formatClockFromDate(activeStart)}</b> • прошло <b>${fmtDuration(elapsedMin)}</b>
+          </div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+            <button type="button" class="btn btn-sm btn-primary" onclick="finishSleepTracking()">☀️ Проснулся</button>
+            <button type="button" class="btn btn-sm" onclick="cancelSleepTracking()">✕ Отменить</button>
+          </div>
+        </div>
+      `;
+    })()}
+
     <div class="grid-4" style="margin-bottom:16px;">
       <div class="card">
         <div class="kpi-label">Деньги на счетах</div>
@@ -169,7 +186,14 @@ export function renderDashboard() {
         <div class="kpi-label">Последний сон</div>
         <div class="kpi-value">${lastSleep ? fmtDuration(calcSleepDurationMin(lastSleep.bedtime, lastSleep.waketime)) : "—"}</div>
         <div class="kpi-sub">
-          ${lastSleep ? `${lastSleep.bedtime} → ${lastSleep.waketime}${lastSleep.quality ? ` • ⭐ ${lastSleep.quality}/5` : ""}` : "Нет записей"}
+          ${(() => {
+            const activeStart = Number(store.state.settings && store.state.settings.activeSleepStart) || 0;
+            if (activeStart > 0) {
+              return `🌙 Спите с ${formatClockFromDate(activeStart)} <button type="button" class="btn btn-xs btn-primary" style="margin-top:6px;display:inline-flex;" onclick="finishSleepTracking()">☀️ Проснулся</button>`;
+            }
+            const info = lastSleep ? `${lastSleep.bedtime} → ${lastSleep.waketime}${lastSleep.quality ? ` • ⭐ ${lastSleep.quality}/5` : ""}` : "Нет записей";
+            return `${info}<br/><button type="button" class="btn btn-xs" style="margin-top:6px;" onclick="startSleepTracking()">😴 Ложусь спать</button>`;
+          })()}
         </div>
       </div>
     </div>

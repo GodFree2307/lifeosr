@@ -287,9 +287,14 @@ Object.assign(window, {
 
   // Workouts & Body
   setSelectedExercise: workoutsActions.setSelectedExercise,
+  setExerciseMetric: workoutsActions.setExerciseMetric,
+  setBodyChartMetric: workoutsActions.setBodyChartMetric,
   setRestPreset: workoutsActions.setRestPreset,
   toggleRestTimer: workoutsActions.toggleRestTimer,
   resetRestTimer: workoutsActions.resetRestTimer,
+  adjustRestTimer: workoutsActions.adjustRestTimer,
+  syncExSetChips: workoutsActions.syncExSetChips,
+  toggleExSetChip: workoutsActions.toggleExSetChip,
   startExerciseTimer: workoutsActions.startExerciseTimer,
   toggleExUnitUI: workoutsActions.toggleExUnitUI,
   updateExPrevHint: workoutsActions.updateExPrevHint,
@@ -305,6 +310,8 @@ Object.assign(window, {
   openBodyModal: workoutsActions.openBodyModal,
   saveBodyMetric: workoutsActions.saveBodyMetric,
   deleteBodyMetric: workoutsActions.deleteBodyMetric,
+  openWorkoutGoalModal: workoutsActions.openWorkoutGoalModal,
+  saveWorkoutGoal: workoutsActions.saveWorkoutGoal,
   openTargetWeightModal: workoutsActions.openTargetWeightModal,
   saveTargetWeight: workoutsActions.saveTargetWeight,
   clearTargetWeight: workoutsActions.clearTargetWeight,
@@ -312,6 +319,13 @@ Object.assign(window, {
 
   // Sleep
   setSleepMonth: sleepActions.setSleepMonth,
+  setSleepAxisMode: sleepActions.setSleepAxisMode,
+  openSleepModalForDate: sleepActions.openSleepModalForDate,
+  startSleepTracking: sleepActions.startSleepTracking,
+  finishSleepTracking: sleepActions.finishSleepTracking,
+  cancelSleepTracking: sleepActions.cancelSleepTracking,
+  addCustomSleepTag: sleepActions.addCustomSleepTag,
+  removeCustomSleepTag: sleepActions.removeCustomSleepTag,
   selectSleepQuality: sleepActions.selectSleepQuality,
   scrollWheelTo: sleepActions.scrollWheelTo,
   onWheelScroll: sleepActions.onWheelScroll,

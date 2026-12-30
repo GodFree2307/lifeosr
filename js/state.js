@@ -16,7 +16,10 @@ export function createEmptyState(prevSettings = null) {
       defaultAccountId: "",
       ratesUpdatedAt: null,
       autoRefreshRates: true,
-      ratesToRUB: { RUB: 1, KZT: 0.19, USD: 92, EUR: 100 }
+      ratesToRUB: { RUB: 1, KZT: 0.19, USD: 92, EUR: 100 },
+      weeklyWorkoutTarget: 3,
+      activeSleepStart: null,
+      customSleepTags: []
     },
     netWorthSnapshots: [],
     budgets: [],
@@ -49,7 +52,10 @@ export function createDefaultState() {
       defaultAccountId: "acc1",
       ratesUpdatedAt: null,
       autoRefreshRates: true,
-      ratesToRUB: { RUB: 1, KZT: 0.19, USD: 92, EUR: 100 }
+      ratesToRUB: { RUB: 1, KZT: 0.19, USD: 92, EUR: 100 },
+      weeklyWorkoutTarget: 3,
+      activeSleepStart: null,
+      customSleepTags: []
     },
     netWorthSnapshots: [],
     budgets: [],
@@ -130,7 +136,12 @@ export function normalizeState(s) {
   if (!s.settingsUpdatedAt) s.settingsUpdatedAt = fallbackTs;
   if (!s.dailyCheckins || typeof s.dailyCheckins !== "object") s.dailyCheckins = {};
   if (!Array.isArray(s.netWorthSnapshots)) s.netWorthSnapshots = [];
-  if (s.settings && s.settings.autoRefreshRates === undefined) s.settings.autoRefreshRates = true;
+  if (s.settings) {
+    if (s.settings.autoRefreshRates === undefined) s.settings.autoRefreshRates = true;
+    if (s.settings.weeklyWorkoutTarget === undefined) s.settings.weeklyWorkoutTarget = 3;
+    if (s.settings.activeSleepStart === undefined) s.settings.activeSleepStart = null;
+    if (!Array.isArray(s.settings.customSleepTags)) s.settings.customSleepTags = [];
+  }
   DATA_COLLECTIONS.forEach(k => {
     if (!Array.isArray(s[k])) s[k] = [];
     s[k].forEach(item => {
@@ -364,7 +375,10 @@ export const store = {
   heatmapMode: "habits", // habits | rating
   privacyMode: typeof localStorage !== "undefined" ? localStorage.getItem(PRIVACY_KEY) === "1" : false,
   selectedExercise: "",
+  exerciseMetric: "auto", // auto | tonnage | maxWeight | volume
+  bodyChartMetric: "weight", // weight | fat | muscle
   sleepMonth: todayISO().slice(0, 7),
+  sleepAxisMode: "night", // night | full
   analyticsMonth: todayISO().slice(0, 7),
   netWorthMonths: 6,
   insightsMonth: todayISO().slice(0, 7),

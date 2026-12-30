@@ -1087,6 +1087,166 @@ label { display: block; font-size: 12px; color: var(--text-muted); margin-bottom
   }
 }
 
-
-
-
+/* --- Stage 8: Workouts & Sleep Pro --- */
+.ex-sets-tracker {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 8px;
+}
+.ex-sets-label {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+.ex-sets-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.set-chip {
+  min-width: 30px;
+  height: 26px;
+  padding: 0 8px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--bg-card);
+  color: var(--text-muted);
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.12s, border-color 0.12s, color 0.12s;
+}
+.set-chip:hover {
+  border-color: var(--accent);
+  color: var(--text);
+}
+.set-chip.done {
+  background: var(--green-soft);
+  border-color: var(--green);
+  color: var(--green);
+}
+.form-row-3 {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+.seg-pills {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 999px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  flex-wrap: wrap;
+}
+.seg-pill {
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 11.5px;
+  font-weight: 600;
+  padding: 4px 9px;
+  border-radius: 999px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.12s, color 0.12s;
+}
+.seg-pill:hover {
+  color: var(--text);
+}
+.seg-pill.active {
+  background: var(--accent);
+  color: #fff;
+}
+.body-analytics-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+.body-analytics-pill {
+  font-size: 11.5px;
+  color: var(--text-muted);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 3px 9px;
+  white-space: nowrap;
+}
+.body-analytics-pill b {
+  color: var(--text);
+}
+.sleep-tracker-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  background: var(--accent-soft);
+  border: 1px solid var(--accent);
+  border-radius: var(--radius);
+  padding: 12px 14px;
+  margin-bottom: 14px;
+  font-size: 13px;
+}
+.sleep-empty-col {
+  cursor: pointer;
+  transition: fill 0.12s;
+}
+.sleep-empty-col:hover {
+  fill: rgba(99, 102, 241, 0.08);
+}
+.tag-pill-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 0;
+  border-radius: 999px;
+}
+.tag-pill-wrap .tag-pill {
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+  border-right: none;
+}
+.tag-pill-del {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+  min-height: 28px;
+  padding: 0 7px;
+  border: 1px solid var(--border);
+  border-left: none;
+  border-radius: 0 999px 999px 0;
+  background: var(--bg);
+  color: var(--text-muted);
+  font-size: 12px;
+  cursor: pointer;
+}
+.tag-pill-del:hover {
+  background: var(--red-soft);
+  color: var(--red);
+  border-color: var(--red);
+}
+.custom-tag-add-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin-top: 8px;
+}
+.custom-tag-add-row input {
+  flex: 1;
+  min-width: 0;
+}
+@media (max-width: 520px) {
+  .form-row-3 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .seg-pill {
+    font-size: 11px;
+    padding: 4px 8px;
+  }
+}

@@ -1,7 +1,7 @@
 // =========================================================================
 // ДЕЙСТВИЯ: ТРЕНИРОВКИ, ШАБЛОНЫ, ТАЙМЕР ОТДЫХА, ЗАМЕРЫ И ЦЕЛЬ ВЕСА
 // =========================================================================
-import { esc, todayISO, uid } from "../utils.js";
+import { esc, todayISO, uid, normalizeExerciseName, exerciseNameKey } from "../utils.js";
 import {
   store,
   markDeleted,
@@ -15,6 +15,7 @@ import {
   openConfirmModal,
   showToast
 } from "../ui.js";
+import { getAllExerciseCatalog, getWeeklyWorkoutTarget } from "../selectors.js";
 
 let renderFn = () => {};
 export function registerWorkoutsRender(fn) {
@@ -22,7 +23,18 @@ export function registerWorkoutsRender(fn) {
 }
 
 export function setSelectedExercise(n) {
-  store.selectedExercise = n;
+  store.selectedExercise = exerciseNameKey(n);
+  store.exerciseMetric = "auto";
+  renderFn();
+}
+
+export function setExerciseMetric(mode) {
+  store.exerciseMetric = mode === "tonnage" || mode === "maxWeight" || mode === "volume" ? mode : "auto";
+  renderFn();
+}
+
+export function setBodyChartMetric(mode) {
+  store.bodyChartMetric = mode === "fat" || mode === "muscle" ? mode : "weight";
   renderFn();
 }
 
@@ -129,6 +141,58 @@ export function resetRestTimer() {
   updateRestTimerUI();
 }
 
+export function adjustRestTimer(deltaSec) {
+  const nextSec = Math.min(1800, Math.max(5, restTimerSec + (Number(deltaSec) || 0)));
+  restTimerSec = nextSec;
+  if (restTimerRunning) {
+    restTimerEndAt = Date.now() + nextSec * 1000;
+  }
+  updateRestTimerUI();
+}
+
+function buildSetChipsHTML(setsCount, doneSetIndices) {
+  const n = Math.min(20, Math.max(1, Number(setsCount) || 1));
+  const doneSet = doneSetIndices instanceof Set ? doneSetIndices : new Set();
+  const chips = [];
+  for (let i = 1; i <= n; i++) {
+    const done = doneSet.has(i);
+    chips.push(`<button type="button" class="set-chip ${done ? "done" : ""}" data-set="${i}" onclick="toggleExSetChip(this)">${done ? "✓ " : ""}${i}</button>`);
+  }
+  return chips.join("");
+}
+
+export function syncExSetChips(setsInputEl) {
+  const row = setsInputEl && setsInputEl.closest(".ex-row");
+  const wrap = row && row.querySelector(".ex-sets-chips");
+  if (!wrap) return;
+  const doneSet = new Set();
+  wrap.querySelectorAll(".set-chip.done").forEach(btn => {
+    const idx = Number(btn.dataset.set);
+    if (idx > 0) doneSet.add(idx);
+  });
+  wrap.innerHTML = buildSetChipsHTML(Number(setsInputEl.value) || 1, doneSet);
+}
+
+export function toggleExSetChip(btnEl) {
+  if (!btnEl) return;
+  const num = Number(btnEl.dataset.set) || 1;
+  const nowDone = btnEl.classList.toggle("done");
+  btnEl.textContent = nowDone ? `✓ ${num}` : String(num);
+  const form = btnEl.closest("form");
+  if (form) form.dispatchEvent(new Event("input", { bubbles: true }));
+  if (nowDone) {
+    stopRestTimerInternal();
+    restTimerSec = restTimerPreset;
+    restTimerEndAt = 0;
+    toggleRestTimer();
+  }
+}
+
+function buildExerciseDatalistHTML() {
+  const items = getAllExerciseCatalog();
+  return `<datalist id="ex-name-datalist">${items.map(c => `<option value="${esc(c.name)}"></option>`).join("")}</datalist>`;
+}
+
 export function startExerciseTimer(btnEl) {
   const row = btnEl.closest(".ex-row");
   const sec = Math.max(5, Number(row?.querySelector(".ex-reps")?.value) || 60);
@@ -149,11 +213,11 @@ export function toggleExUnitUI(selEl) {
 }
 
 function getLastExerciseResult(exName) {
-  const norm = (exName || "").trim().toLowerCase();
+  const norm = exerciseNameKey(exName);
   if (!norm) return null;
   const sorted = [...store.state.workouts].sort((a, b) => b.date.localeCompare(a.date) || (b.updatedAt || 0) - (a.updatedAt || 0));
   for (const w of sorted) {
-    const found = (w.exercises || []).find(e => (e.name || "").trim().toLowerCase() === norm);
+    const found = (w.exercises || []).find(e => exerciseNameKey(e.name) === norm);
     if (found) return { date: w.date, sets: found.sets, reps: found.reps, unit: found.unit || "reps", load: found.load || "" };
   }
   return null;
@@ -179,19 +243,26 @@ export function addExRow(ex = null, containerId = "w-ex-list") {
   const isLogModal = containerId === "w-ex-list";
   const unit = ex?.unit || "reps";
   const isSec = unit === "sec";
+  const setsVal = ex?.sets ?? 3;
+  const doneSetIndices = new Set();
+  if (isLogModal && Array.isArray(ex?.setDetails)) {
+    ex.setDetails.forEach((sd, idx) => {
+      if (sd && sd.done) doneSetIndices.add(Number(sd.set) || (idx + 1));
+    });
+  }
   const div = document.createElement("div");
   div.className = "ex-row";
   div.style.cssText = "background:var(--bg);border:1px solid var(--border);border-radius:10px;padding:10px;";
   div.innerHTML = `
     <div style="display:flex;gap:6px;margin-bottom:8px;">
-      <input class="ex-name" required value="${esc(ex?.name || "")}" placeholder="Упражнение (Отжимания, Планка...)" ${isLogModal ? 'oninput="updateExPrevHint(this)"' : ""} />
+      <input class="ex-name" list="ex-name-datalist" required value="${esc(ex?.name || "")}" placeholder="Упражнение (Отжимания, Планка...)" ${isLogModal ? 'oninput="updateExPrevHint(this)"' : ""} />
       ${isLogModal ? `<button type="button" class="btn btn-xs btn-primary ex-sec-btn" style="display:${isSec ? "inline-flex" : "none"};" onclick="startExerciseTimer(this)" title="Запустить таймер на указанные секунды">⏱ Старт</button>` : ""}
       <button type="button" class="btn btn-xs btn-danger" onclick="this.closest('.ex-row').remove()" aria-label="Удалить упражнение">✕</button>
     </div>
     <div class="ex-fields-grid">
       <div>
         <label>Подходы</label>
-        <input class="ex-sets" type="number" min="1" value="${ex?.sets ?? 3}" placeholder="3" title="Подходы" />
+        <input class="ex-sets" type="number" min="1" max="20" value="${setsVal}" placeholder="3" title="Подходы" ${isLogModal ? 'oninput="syncExSetChips(this)"' : ""} />
       </div>
       <div>
         <label class="ex-reps-label">${isSec ? "Секунды" : "Повторы"}</label>
@@ -206,10 +277,16 @@ export function addExRow(ex = null, containerId = "w-ex-list") {
       </div>
       <div>
         <label>Нагрузка</label>
-        <input class="ex-load" value="${esc(ex?.load || "")}" placeholder="Вес / резинка" />
+        <input class="ex-load" value="${esc(ex?.load || "")}" placeholder="60 кг / резинка" />
       </div>
     </div>
-    ${isLogModal ? `<div class="ex-prev-hint" style="display:none;"></div>` : ""}
+    ${isLogModal ? `
+      <div class="ex-sets-tracker">
+        <span class="ex-sets-label">Подходы:</span>
+        <div class="ex-sets-chips">${buildSetChipsHTML(setsVal, doneSetIndices)}</div>
+      </div>
+      <div class="ex-prev-hint" style="display:none;"></div>
+    ` : ""}
   `;
   wrap.appendChild(div);
   if (isLogModal && ex && ex.name) {
@@ -229,7 +306,9 @@ export function openWorkoutModal(templateId = null, preserveDate = null, editId 
   const dateVal = editW ? editW.date : (preserveDate || todayISO());
   const titleVal = editW ? editW.title : (copyW ? copyW.title : (tpl?.title || "Тренировка"));
   const noteVal = editW ? (editW.note || "") : (copyW ? (copyW.note || "") : "");
-  const initialExercises = editW ? (editW.exercises || []) : (copyW ? (copyW.exercises || []) : (tpl ? (tpl.exercises || []) : []));
+  const initialExercises = editW
+    ? (editW.exercises || [])
+    : (copyW ? (copyW.exercises || []).map(ex => ({ ...ex, setDetails: undefined })) : (tpl ? (tpl.exercises || []).map(ex => ({ ...ex, setDetails: undefined })) : []));
 
   openModal(`
     <div class="modal-header">
@@ -242,6 +321,8 @@ export function openWorkoutModal(templateId = null, preserveDate = null, editId 
         <span class="rest-time-disp" id="rest-time-disp">01:30</span>
       </div>
       <div style="display:flex;gap:5px;flex-wrap:wrap;align-items:center;">
+        <button type="button" class="btn btn-xs" onclick="adjustRestTimer(-15)" title="Уменьшить на 15 сек.">−15с</button>
+        <button type="button" class="btn btn-xs" onclick="adjustRestTimer(15)" title="Увеличить на 15 сек.">+15с</button>
         <button type="button" class="btn btn-xs" onclick="setRestPreset(60)">60с</button>
         <button type="button" class="btn btn-xs" onclick="setRestPreset(90)">90с</button>
         <button type="button" class="btn btn-xs" onclick="setRestPreset(120)">120с</button>
@@ -250,6 +331,7 @@ export function openWorkoutModal(templateId = null, preserveDate = null, editId 
       </div>
     </div>
     <form onsubmit="saveWorkout(event, '${editId || ""}')">
+      ${buildExerciseDatalistHTML()}
       ${!editW && (store.state.workoutTemplates || []).length ? `
         <div class="field">
           <label>Шаблон тренировки (необязательно)</label>
@@ -278,13 +360,24 @@ export function openWorkoutModal(templateId = null, preserveDate = null, editId 
 
 export function saveWorkout(e, editId = "") {
   e.preventDefault();
-  const exercises = [...document.querySelectorAll("#w-ex-list .ex-row")].map(r => ({
-    name: r.querySelector(".ex-name").value.trim(),
-    sets: Number(r.querySelector(".ex-sets").value) || 1,
-    reps: Number(r.querySelector(".ex-reps").value) || 1,
-    unit: r.querySelector(".ex-unit")?.value || "reps",
-    load: r.querySelector(".ex-load").value.trim()
-  })).filter(x => x.name);
+  const exercises = [...document.querySelectorAll("#w-ex-list .ex-row")].map(r => {
+    const chips = [...r.querySelectorAll(".ex-sets-chips .set-chip")];
+    const hasDone = chips.some(c => c.classList.contains("done"));
+    const item = {
+      name: normalizeExerciseName(r.querySelector(".ex-name").value),
+      sets: Number(r.querySelector(".ex-sets").value) || 1,
+      reps: Number(r.querySelector(".ex-reps").value) || 1,
+      unit: r.querySelector(".ex-unit")?.value || "reps",
+      load: r.querySelector(".ex-load").value.trim()
+    };
+    if (hasDone) {
+      item.setDetails = chips.map((c, idx) => ({
+        set: Number(c.dataset.set) || (idx + 1),
+        done: c.classList.contains("done")
+      }));
+    }
+    return item;
+  }).filter(x => x.name);
   if (!exercises.length) {
     showToast("Добавьте хотя бы одно упражнение.", { type: "error" });
     return;
@@ -299,7 +392,8 @@ export function saveWorkout(e, editId = "") {
   };
   if (editId) store.state.workouts = store.state.workouts.map(w => w.id === editId ? obj : w);
   else store.state.workouts.push(obj);
-  store.selectedExercise = exercises[0].name;
+  store.selectedExercise = exerciseNameKey(exercises[0].name);
+  store.exerciseMetric = "auto";
   closeModal();
   saveState();
 }
@@ -355,6 +449,7 @@ export function openTemplateModal(editId = null) {
       <button class="modal-close" onclick="closeModal()" aria-label="Закрыть">×</button>
     </div>
     <form onsubmit="saveTemplate(event, '${editId || ""}')">
+      ${buildExerciseDatalistHTML()}
       <div class="field"><label>Название шаблона</label><input id="tpl-title" required value="${esc(tpl?.title || "")}" placeholder="Например: День А — Верх тела" /></div>
       <div id="tpl-ex-list" class="stack" style="gap:8px;margin-bottom:10px;"></div>
       <button type="button" class="btn btn-sm" style="margin-bottom:12px;" onclick="addExRow(null, 'tpl-ex-list')">+ Добавить упражнение</button>
@@ -369,7 +464,7 @@ export function saveTemplate(e, editId = "") {
   e.preventDefault();
   if (!Array.isArray(store.state.workoutTemplates)) store.state.workoutTemplates = [];
   const exercises = [...document.querySelectorAll("#tpl-ex-list .ex-row")].map(r => ({
-    name: r.querySelector(".ex-name").value.trim(),
+    name: normalizeExerciseName(r.querySelector(".ex-name").value),
     sets: Number(r.querySelector(".ex-sets").value) || 1,
     reps: Number(r.querySelector(".ex-reps").value) || 1,
     unit: r.querySelector(".ex-unit")?.value || "reps",
@@ -424,9 +519,22 @@ export function openBodyModal(editId = null) {
         <div class="field"><label>% жира (необяз.)</label><input id="bm-fat" type="number" step="0.1" value="${m?.fat ?? ""}" placeholder="16.0" /></div>
         <div class="field"><label>% мышц (необяз.)</label><input id="bm-muscle" type="number" step="0.1" value="${m?.muscle ?? ""}" placeholder="42.0" /></div>
       </div>
+      <div class="form-row-3">
+        <div class="field"><label>Талия (см)</label><input id="bm-waist" type="number" step="0.1" min="20" max="250" value="${m?.waist ?? ""}" placeholder="82" /></div>
+        <div class="field"><label>Грудь (см)</label><input id="bm-chest" type="number" step="0.1" min="30" max="250" value="${m?.chest ?? ""}" placeholder="100" /></div>
+        <div class="field"><label>Рука (см)</label><input id="bm-arm" type="number" step="0.1" min="10" max="100" value="${m?.arm ?? ""}" placeholder="36" /></div>
+      </div>
       <button class="btn btn-primary" style="width:100%;">${m ? "Сохранить изменения" : "Сохранить замер"}</button>
     </form>
   `);
+}
+
+function parseOptionalPosNum(id) {
+  const el = document.getElementById(id);
+  const raw = (el?.value || "").trim().replace(",", ".");
+  if (!raw) return null;
+  const n = Number(raw);
+  return Number.isFinite(n) && n > 0 ? n : null;
 }
 
 export function saveBodyMetric(e, editId = "") {
@@ -435,8 +543,11 @@ export function saveBodyMetric(e, editId = "") {
     id: editId || uid(),
     date: document.getElementById("bm-date").value,
     weight: Number(document.getElementById("bm-weight").value),
-    fat: Number(document.getElementById("bm-fat").value) || null,
-    muscle: Number(document.getElementById("bm-muscle").value) || null,
+    fat: parseOptionalPosNum("bm-fat"),
+    muscle: parseOptionalPosNum("bm-muscle"),
+    waist: parseOptionalPosNum("bm-waist"),
+    chest: parseOptionalPosNum("bm-chest"),
+    arm: parseOptionalPosNum("bm-arm"),
     updatedAt: Date.now()
   };
   if (editId) store.state.bodyMetrics = store.state.bodyMetrics.map(x => x.id === editId ? obj : x);
@@ -456,6 +567,42 @@ export function deleteBodyMetric(id) {
     type: "info",
     undo: () => restoreUndoSnapshot(snap)
   });
+}
+
+// --- Weekly Workout Goal Modal (S4.5) ---
+export function openWorkoutGoalModal() {
+  const cur = getWeeklyWorkoutTarget();
+  const presets = [2, 3, 4, 5, 6];
+  openModal(`
+    <div class="modal-header">
+      <h3 class="modal-title">🎯 Недельная цель тренировок</h3>
+      <button class="modal-close" onclick="closeModal()" aria-label="Закрыть">×</button>
+    </div>
+    <form onsubmit="saveWorkoutGoal(event)">
+      <div class="field">
+        <label>Тренировок в неделю (от 1 до 14)</label>
+        <input id="wg-input" type="number" step="1" min="1" max="14" required value="${cur}" />
+        <div class="chip-row">
+          ${presets.map(p => `<button type="button" class="cat-chip" onclick="document.getElementById('wg-input').value='${p}'">${p} / нед.</button>`).join("")}
+        </div>
+      </div>
+      <button class="btn btn-primary" style="width:100%;">Сохранить цель</button>
+    </form>
+  `);
+}
+
+export function saveWorkoutGoal(e) {
+  e.preventDefault();
+  const num = Math.round(Number(document.getElementById("wg-input")?.value));
+  if (!Number.isFinite(num) || num < 1 || num > 14) {
+    showToast("Введите целое число от 1 до 14.", { type: "error" });
+    return;
+  }
+  store.state.settings.weeklyWorkoutTarget = num;
+  store.state.settingsUpdatedAt = Date.now();
+  closeModal();
+  saveState();
+  showToast(`Цель тренировок: ${num} в неделю`, { type: "success", duration: 2800 });
 }
 
 // --- Target Weight Custom Modal ---

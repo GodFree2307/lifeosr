@@ -1,8 +1,21 @@
 // =========================================================================
 // СЕЛЕКТОРЫ И ПРОИЗВОДНЫЕ РАСЧЁТЫ
 // =========================================================================
-import { CURRENCIES, DEFAULT_CATEGORIES, DEFAULT_INCOME_CATEGORIES } from "./constants.js";
-import { todayISO, offsetISO, diffDaysISO, isoToUtcDay, prevMonthISO, dateToLocalISO, roundMoney } from "./utils.js";
+import { CURRENCIES, DEFAULT_CATEGORIES, DEFAULT_INCOME_CATEGORIES, SLEEP_TAGS } from "./constants.js";
+import {
+  todayISO,
+  offsetISO,
+  diffDaysISO,
+  isoToUtcDay,
+  prevMonthISO,
+  dateToLocalISO,
+  roundMoney,
+  normalizeExerciseName,
+  exerciseNameKey,
+  calcExerciseMetrics,
+  calcSleepDurationMin,
+  calcClockDeviationMin
+} from "./utils.js";
 import { store } from "./state.js";
 
 function addDaysUtcISO(iso, delta) {
@@ -765,4 +778,299 @@ export function getDebtPayoffEstimate(debt) {
   d.setMonth(d.getMonth() + offsetMonths);
   const payoffMonth = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
   return { paymentsLeft, payoffMonth };
+}
+
+// --- Stage 8: Workouts & Body Selectors (S4.1–S4.5) ---
+export function getWeeklyWorkoutTarget() {
+  const raw = Number(store.state.settings && store.state.settings.weeklyWorkoutTarget);
+  if (!Number.isFinite(raw) || raw < 1) return 3;
+  return Math.min(14, Math.max(1, Math.round(raw)));
+}
+
+export function getAllExerciseCatalog() {
+  const map = new Map();
+  const sortedWorkouts = [...(store.state.workouts || [])]
+    .sort((a, b) => (a.date || "").localeCompare(b.date || "") || (a.updatedAt || 0) - (b.updatedAt || 0));
+  sortedWorkouts.forEach(w => {
+    (w.exercises || []).forEach(e => {
+      const name = normalizeExerciseName(e?.name);
+      const key = exerciseNameKey(name);
+      if (!key) return;
+      const prev = map.get(key);
+      if (prev) {
+        prev.count += 1;
+        prev.name = name;
+      } else {
+        map.set(key, { key, name, count: 1 });
+      }
+    });
+  });
+  (store.state.workoutTemplates || []).forEach(tpl => {
+    (tpl.exercises || []).forEach(e => {
+      const name = normalizeExerciseName(e?.name);
+      const key = exerciseNameKey(name);
+      if (!key) return;
+      if (!map.has(key)) map.set(key, { key, name, count: 0 });
+    });
+  });
+  return [...map.values()].sort((a, b) => b.count - a.count || a.name.localeCompare(b.name, "ru"));
+}
+
+export function getWorkoutExerciseNames() {
+  const map = new Map();
+  const sortedWorkouts = [...(store.state.workouts || [])]
+    .sort((a, b) => (a.date || "").localeCompare(b.date || "") || (a.updatedAt || 0) - (b.updatedAt || 0));
+  sortedWorkouts.forEach(w => {
+    (w.exercises || []).forEach(e => {
+      const name = normalizeExerciseName(e?.name);
+      const key = exerciseNameKey(name);
+      if (!key) return;
+      map.set(key, { key, name });
+    });
+  });
+  return [...map.values()];
+}
+
+export function computeWorkoutPRKeys() {
+  const prMap = {};
+  const prKeys = new Set();
+  const sorted = [...(store.state.workouts || [])]
+    .sort((a, b) => (a.date || "").localeCompare(b.date || "") || (a.updatedAt || 0) - (b.updatedAt || 0));
+  sorted.forEach(w => {
+    (w.exercises || []).forEach((e, idx) => {
+      const key = exerciseNameKey(e?.name);
+      if (!key) return;
+      const m = calcExerciseMetrics(e);
+      const score = m.kg > 0 ? m.tonnage : m.volume;
+      const prKey = `${key}:${m.kg > 0 ? "kg" : m.unit}`;
+      if (prMap[prKey] !== undefined && score > prMap[prKey]) {
+        prKeys.add(`${w.id}:${idx}`);
+      }
+      if (prMap[prKey] === undefined || score > prMap[prKey]) {
+        prMap[prKey] = score;
+      }
+    });
+  });
+  return prKeys;
+}
+
+export function getExerciseProgressData(exerciseKeyOrName, metricMode = "auto") {
+  const key = exerciseNameKey(exerciseKeyOrName);
+  const sorted = [...(store.state.workouts || [])]
+    .sort((a, b) => (a.date || "").localeCompare(b.date || "") || (a.updatedAt || 0) - (b.updatedAt || 0));
+  const entries = [];
+  let displayName = normalizeExerciseName(exerciseKeyOrName);
+  let latestUnit = "reps";
+  sorted.forEach(w => {
+    (w.exercises || []).forEach(e => {
+      if (exerciseNameKey(e?.name) !== key) return;
+      displayName = normalizeExerciseName(e.name);
+      const m = calcExerciseMetrics(e);
+      latestUnit = m.unit;
+      entries.push({ w, e, m });
+    });
+  });
+  const hasWeightData = entries.some(x => x.m.kg > 0);
+  const effectiveMetric = metricMode === "auto"
+    ? (hasWeightData ? "tonnage" : "volume")
+    : (metricMode === "tonnage" || metricMode === "maxWeight" || metricMode === "volume" ? metricMode : (hasWeightData ? "tonnage" : "volume"));
+
+  let points = [];
+  let unit = "повт.";
+  let isInteger = true;
+  if (effectiveMetric === "tonnage") {
+    points = entries.filter(x => x.m.kg > 0).map(({ w, e, m }) => ({
+      label: (w.date || "").slice(5),
+      value: m.tonnage,
+      tip: `${w.date}: ${e.sets}×${e.reps} × ${m.kg} кг = ${m.tonnage} кг`
+    }));
+    unit = "кг";
+    isInteger = points.every(p => Number.isInteger(p.value));
+  } else if (effectiveMetric === "maxWeight") {
+    points = entries.filter(x => x.m.kg > 0).map(({ w, e, m }) => ({
+      label: (w.date || "").slice(5),
+      value: m.kg,
+      tip: `${w.date}: ${m.kg} кг (${e.sets}×${e.reps})`
+    }));
+    unit = "кг";
+    isInteger = false;
+  } else {
+    points = entries.map(({ w, e, m }) => {
+      const uShort = m.unit === "sec" ? "с" : "";
+      const uFull = m.unit === "sec" ? "сек." : "повт.";
+      return {
+        label: (w.date || "").slice(5),
+        value: m.volume,
+        tip: `${w.date}: ${e.sets}×${e.reps}${uShort} (${m.volume} ${uFull}) ${e.load || ""}`.trim()
+      };
+    });
+    unit = latestUnit === "sec" ? "сек." : "повт.";
+    isInteger = true;
+  }
+
+  return { key, displayName, effectiveMetric, hasWeightData, unit, isInteger, points };
+}
+
+export function getWeekStartISO(iso = todayISO()) {
+  const d = new Date((iso || todayISO()) + "T00:00:00");
+  const dow = d.getDay();
+  const diff = dow === 0 ? -6 : 1 - dow;
+  return offsetISO(diff, iso || todayISO());
+}
+
+export function getWorkoutConsistencyStats(refIso = todayISO()) {
+  const workouts = store.state.workouts || [];
+  const weekCounts = {};
+  workouts.forEach(w => {
+    if (!w?.date) return;
+    const wk = getWeekStartISO(w.date);
+    weekCounts[wk] = (weekCounts[wk] || 0) + 1;
+  });
+  const target = getWeeklyWorkoutTarget();
+  const thisWeekKey = getWeekStartISO(refIso);
+  const thisWeekCount = weekCounts[thisWeekKey] || 0;
+  let cursor = thisWeekCount >= target ? thisWeekKey : offsetISO(-7, thisWeekKey);
+  let weekStreak = 0;
+  for (let i = 0; i < 520; i++) {
+    if ((weekCounts[cursor] || 0) >= target) {
+      weekStreak++;
+      cursor = offsetISO(-7, cursor);
+    } else {
+      break;
+    }
+  }
+  const curMonth = (refIso || todayISO()).slice(0, 7);
+  const monthWorkouts = workouts.filter(w => (w.date || "").startsWith(curMonth));
+  const monthTonnageKg = roundMoney(monthWorkouts.reduce((sum, w) => {
+    return sum + (w.exercises || []).reduce((exSum, e) => exSum + calcExerciseMetrics(e).tonnage, 0);
+  }, 0));
+  return {
+    target,
+    thisWeekCount,
+    weekStreak,
+    monthCount: monthWorkouts.length,
+    monthTonnageKg,
+    totalCount: workouts.length
+  };
+}
+
+export function getBodyAnalytics() {
+  const sorted = [...(store.state.bodyMetrics || [])]
+    .sort((a, b) => (a.date || "").localeCompare(b.date || "") || (a.updatedAt || 0) - (b.updatedAt || 0));
+  const latest = sorted.length ? sorted[sorted.length - 1] : null;
+  let delta7 = null;
+  let delta30 = null;
+  let weeklyRateKg = null;
+  if (latest && Number.isFinite(Number(latest.weight)) && Number(latest.weight) > 0) {
+    const latestW = Number(latest.weight);
+    const findClosest = (minD, maxD, idealD) => {
+      let best = null;
+      let bestDist = Infinity;
+      for (const m of sorted) {
+        if (m === latest) continue;
+        const mw = Number(m.weight);
+        if (!Number.isFinite(mw) || mw <= 0 || !m.date) continue;
+        const days = diffDaysISO(latest.date, m.date);
+        if (days < minD || days > maxD) continue;
+        const dist = Math.abs(days - idealD);
+        if (dist < bestDist) {
+          bestDist = dist;
+          best = m;
+        }
+      }
+      return best;
+    };
+    const ref7 = findClosest(5, 10, 7);
+    if (ref7) delta7 = roundMoney(latestW - Number(ref7.weight));
+    const ref30 = findClosest(20, 45, 30);
+    if (ref30) delta30 = roundMoney(latestW - Number(ref30.weight));
+
+    let rateBase = null;
+    for (const m of sorted) {
+      if (m === latest) continue;
+      const mw = Number(m.weight);
+      if (!Number.isFinite(mw) || mw <= 0 || !m.date) continue;
+      const days = diffDaysISO(latest.date, m.date);
+      if (days >= 3 && days <= 35) {
+        rateBase = m;
+        break;
+      }
+    }
+    if (!rateBase && ref30) rateBase = ref30;
+    if (rateBase) {
+      const spanDays = diffDaysISO(latest.date, rateBase.date);
+      if (spanDays > 0) {
+        weeklyRateKg = roundMoney(((latestW - Number(rateBase.weight)) / spanDays) * 7);
+      }
+    }
+  }
+  const hasFat = sorted.some(m => m.fat !== null && m.fat !== undefined && m.fat !== "" && Number(m.fat) > 0);
+  const hasMuscle = sorted.some(m => m.muscle !== null && m.muscle !== undefined && m.muscle !== "" && Number(m.muscle) > 0);
+  return { sorted, latest, delta7, delta30, weeklyRateKg, hasFat, hasMuscle };
+}
+
+// --- Stage 8: Sleep Selectors (S5.3–S5.4) ---
+export function getAllSleepTags() {
+  const seen = new Set();
+  const out = [];
+  SLEEP_TAGS.forEach(tag => {
+    const clean = String(tag || "").trim();
+    const k = clean.toLowerCase();
+    if (!clean || seen.has(k)) return;
+    seen.add(k);
+    out.push({ tag: clean, isCustom: false });
+  });
+  const custom = (store.state.settings && Array.isArray(store.state.settings.customSleepTags))
+    ? store.state.settings.customSleepTags
+    : [];
+  custom.forEach(tag => {
+    const clean = String(tag || "").trim().replace(/\s+/g, " ");
+    const k = clean.toLowerCase();
+    if (!clean || seen.has(k)) return;
+    seen.add(k);
+    out.push({ tag: clean, isCustom: true });
+  });
+  return out;
+}
+
+export function getSleepRegularityStats(logs) {
+  const list = Array.isArray(logs) ? logs : [];
+  const bedDevMin = calcClockDeviationMin(list.map(l => l.bedtime));
+  const wakeDevMin = calcClockDeviationMin(list.map(l => l.waketime));
+  if (bedDevMin === null || wakeDevMin === null) {
+    return { bedDevMin: null, wakeDevMin: null, avgDevMin: null, level: "none", label: "Нужно ≥ 2 ночей" };
+  }
+  const avgDevMin = Math.round((bedDevMin + wakeDevMin) / 2);
+  let level = "good";
+  let label = "Стабильный режим";
+  if (avgDevMin > 50) {
+    level = "warn";
+    label = "Плавающий график";
+  } else if (avgDevMin > 25) {
+    level = "mid";
+    label = "Умеренный разброс";
+  }
+  return { bedDevMin, wakeDevMin, avgDevMin, level, label };
+}
+
+export function getSleepDebt7d(refIso = todayISO()) {
+  const endIso = refIso || todayISO();
+  const startIso = offsetISO(-6, endIso);
+  const logs = (store.state.sleepLogs || []).filter(l => l.date >= startIso && l.date <= endIso);
+  const targetMin = getSleepTargetMin();
+  let durSum = 0;
+  let balance = 0;
+  logs.forEach(l => {
+    const dur = calcSleepDurationMin(l.bedtime, l.waketime);
+    durSum += dur;
+    balance += dur - targetMin;
+  });
+  return {
+    startIso,
+    endIso,
+    loggedNights: logs.length,
+    balanceMin: Math.round(balance),
+    avgMin: logs.length ? Math.round(durSum / logs.length) : 0,
+    targetMin
+  };
 }

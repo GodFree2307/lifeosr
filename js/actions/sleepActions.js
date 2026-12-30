@@ -1,17 +1,17 @@
 // =========================================================================
-// ДЕЙСТВИЯ: ТРЕКЕР СНА (ДОБАВЛЕНИЕ, РЕДАКТИРОВАНИЕ, УДАЛЕНИЕ + UNDO)
+// ДЕЙСТВИЯ: ТРЕКЕР СНА (ТРЕКЕР ОТБОЯ/ПОДЪЁМА, ТЕГИ, МОДАЛКА + UNDO)
 // =========================================================================
-import { SLEEP_TAGS } from "../constants.js";
-import { esc, todayISO, uid, calcSleepDurationMin, fmtDuration } from "../utils.js";
+import { esc, todayISO, uid, calcSleepDurationMin, fmtDuration, formatClockFromDate, dateToLocalISO } from "../utils.js";
 import {
   store,
   markDeleted,
   saveState,
+  saveStateSilent,
   captureSnapshot,
   restoreUndoSnapshot
 } from "../state.js";
-import { openModal, closeModal, showToast } from "../ui.js";
-import { getSleepTargetMin } from "../selectors.js";
+import { openModal, closeModal, showToast, hideSleepTip } from "../ui.js";
+import { getSleepTargetMin, getAllSleepTags } from "../selectors.js";
 
 export const WHEEL_ITEM_H = 38;
 export const WHEEL_COPIES = 5;
@@ -51,6 +51,118 @@ function clearWheelTimers() {
 export function setSleepMonth(m) {
   store.sleepMonth = /^\d{4}-\d{2}$/.test(m || "") ? m : todayISO().slice(0, 7);
   renderFn();
+}
+
+export function setSleepAxisMode(mode) {
+  store.sleepAxisMode = mode === "full" ? "full" : "night";
+  renderFn();
+}
+
+export function openSleepModalForDate(iso) {
+  openSleepModal(null, { date: iso });
+}
+
+export function startSleepTracking() {
+  const now = Date.now();
+  store.state.settings.activeSleepStart = now;
+  store.state.settingsUpdatedAt = now;
+  saveState();
+  showToast(`😴 Спокойной ночи! Зафиксирован отбой в ${formatClockFromDate(now)}`, {
+    type: "success",
+    duration: 5000,
+    undo: () => {
+      store.state.settings.activeSleepStart = null;
+      store.state.settingsUpdatedAt = Date.now();
+      saveState();
+    }
+  });
+}
+
+export function finishSleepTracking() {
+  const startMs = Number(store.state.settings && store.state.settings.activeSleepStart);
+  if (!Number.isFinite(startMs) || startMs <= 0) {
+    openSleepModal();
+    return;
+  }
+  const now = Date.now();
+  openSleepModal(null, {
+    date: dateToLocalISO(now),
+    bedtime: formatClockFromDate(startMs),
+    waketime: formatClockFromDate(now),
+    fromTracker: true
+  });
+}
+
+export function cancelSleepTracking() {
+  const prev = store.state.settings && store.state.settings.activeSleepStart;
+  if (!prev) return;
+  store.state.settings.activeSleepStart = null;
+  store.state.settingsUpdatedAt = Date.now();
+  saveState();
+  showToast("Трекер сна отменён", {
+    type: "info",
+    duration: 4500,
+    undo: () => {
+      store.state.settings.activeSleepStart = prev;
+      store.state.settingsUpdatedAt = Date.now();
+      saveState();
+    }
+  });
+}
+
+function renderSleepTagsBoxHTML(selTagsSet) {
+  const tags = getAllSleepTags();
+  return tags.map(({ tag, isCustom }) => {
+    const selected = selTagsSet.has(tag) ? "selected" : "";
+    const btn = `<button type="button" class="tag-pill ${selected}" data-tag="${esc(tag)}" onclick="this.classList.toggle('selected')">${esc(tag)}</button>`;
+    if (!isCustom) return btn;
+    return `<span class="tag-pill-wrap">${btn}<button type="button" class="tag-pill-del" data-tag="${esc(tag)}" onclick="removeCustomSleepTag(this.dataset.tag)" title="Удалить свой тег" aria-label="Удалить свой тег">×</button></span>`;
+  }).join("");
+}
+
+export function addCustomSleepTag() {
+  const input = document.getElementById("custom-sleep-tag-input");
+  const box = document.getElementById("sleep-tags-box");
+  if (!input || !box) return;
+  const clean = input.value.trim().replace(/\s+/g, " ");
+  if (!clean) {
+    showToast("Введите название тега.", { type: "error", duration: 2500 });
+    return;
+  }
+  if (clean.length > 24) {
+    showToast("Тег не длиннее 24 символов.", { type: "error", duration: 2500 });
+    return;
+  }
+  const existing = getAllSleepTags();
+  if (existing.some(t => t.tag.toLowerCase() === clean.toLowerCase())) {
+    showToast(`Тег «${clean}» уже существует.`, { type: "warn", duration: 2600 });
+    return;
+  }
+  if (!Array.isArray(store.state.settings.customSleepTags)) store.state.settings.customSleepTags = [];
+  store.state.settings.customSleepTags.push(clean);
+  store.state.settingsUpdatedAt = Date.now();
+  saveStateSilent(true);
+
+  const sel = new Set([...box.querySelectorAll(".tag-pill.selected")].map(b => b.dataset.tag));
+  sel.add(clean);
+  box.innerHTML = renderSleepTagsBoxHTML(sel);
+  input.value = "";
+  showToast(`Добавлен тег «${clean}»`, { type: "success", duration: 2200 });
+}
+
+export function removeCustomSleepTag(tagName) {
+  const box = document.getElementById("sleep-tags-box");
+  const key = String(tagName || "").trim().toLowerCase();
+  if (!key || !Array.isArray(store.state.settings.customSleepTags)) return;
+  store.state.settings.customSleepTags = store.state.settings.customSleepTags.filter(t => String(t || "").trim().toLowerCase() !== key);
+  store.state.settingsUpdatedAt = Date.now();
+  saveStateSilent(true);
+
+  if (box) {
+    const sel = new Set([...box.querySelectorAll(".tag-pill.selected")].map(b => b.dataset.tag).filter(t => t.toLowerCase() !== key));
+    box.innerHTML = renderSleepTagsBoxHTML(sel);
+  }
+  showToast(`Тег «${tagName}» удалён`, { type: "info", duration: 2500 });
 }
 
 export function selectSleepQuality(q) {
@@ -181,21 +293,25 @@ function parseClock(hhmm, fallbackH, fallbackM) {
   return [Math.min(23, Math.max(0, h)), Math.min(59, Math.max(0, m))];
 }
 
-export function openSleepModal(editId = null) {
+export function openSleepModal(editId = null, prefill = null) {
+  hideSleepTip();
   clearWheelTimers();
   const existing = editId ? store.state.sleepLogs.find(l => l.id === editId) : null;
-  const [bh, bm] = parseClock(existing?.bedtime, 23, 30);
-  const [wh, wm] = parseClock(existing?.waketime, 7, 30);
+  const dateVal = existing?.date || prefill?.date || todayISO();
+  const [bh, bm] = parseClock(existing?.bedtime || prefill?.bedtime, 23, 30);
+  const [wh, wm] = parseClock(existing?.waketime || prefill?.waketime, 7, 30);
   tempSleepQuality = existing ? (Number(existing.quality) || 0) : 4;
   const selTags = new Set(existing?.tags || []);
+  const fromTracker = !existing && Boolean(prefill?.fromTracker);
 
   openModal(`
     <div class="modal-header">
-      <h3 class="modal-title">${existing ? "Редактировать запись сна" : "Запись сна"}</h3>
+      <h3 class="modal-title">${existing ? "Редактировать запись сна" : fromTracker ? "☀️ Доброе утро! Сохранить сон" : "Запись сна"}</h3>
       <button class="modal-close" onclick="closeModal()" aria-label="Закрыть">×</button>
     </div>
     <form onsubmit="saveSleep(event, '${editId || ""}')">
-      <div class="field"><label>Дата пробуждения</label><input id="s-date" type="date" value="${existing?.date || todayISO()}" required /></div>
+      <input type="hidden" id="s-from-tracker" value="${fromTracker ? "1" : ""}" />
+      <div class="field"><label>Дата пробуждения</label><input id="s-date" type="date" value="${dateVal}" required /></div>
       <div class="form-row wheel-row">
         <div class="field">
           <label>Отбой (лёг)</label>
@@ -215,8 +331,10 @@ export function openSleepModal(editId = null) {
       </div>
       <div class="field">
         <label>Теги (необязательно)</label>
-        <div class="tag-pills" id="sleep-tags-box">
-          ${SLEEP_TAGS.map(tg => `<button type="button" class="tag-pill ${selTags.has(tg) ? "selected" : ""}" data-tag="${esc(tg)}" onclick="this.classList.toggle('selected')">${esc(tg)}</button>`).join("")}
+        <div class="tag-pills" id="sleep-tags-box">${renderSleepTagsBoxHTML(selTags)}</div>
+        <div class="custom-tag-add-row">
+          <input id="custom-sleep-tag-input" maxlength="24" placeholder="Свой тег (например: Магний, Шум)..." onkeydown="if(event.key==='Enter'){event.preventDefault();addCustomSleepTag();}" />
+          <button type="button" class="btn btn-sm" onclick="addCustomSleepTag()">+ Тег</button>
         </div>
       </div>
       <div class="field">
@@ -240,6 +358,7 @@ export function saveSleep(e, editId = "") {
   const state = store.state;
   const date = document.getElementById("s-date").value;
   const tags = [...document.querySelectorAll("#sleep-tags-box .tag-pill.selected")].map(b => b.dataset.tag);
+  const fromTracker = !editId && document.getElementById("s-from-tracker")?.value === "1";
   const obj = {
     id: editId || uid(),
     date,
@@ -254,6 +373,10 @@ export function saveSleep(e, editId = "") {
   state.sleepLogs.filter(l => l.date === date && l.id !== obj.id).forEach(l => markDeleted(l.id));
   state.sleepLogs = state.sleepLogs.filter(l => l.date !== date && l.id !== obj.id);
   state.sleepLogs.push(obj);
+  if (fromTracker) {
+    state.settings.activeSleepStart = null;
+    state.settingsUpdatedAt = Date.now();
+  }
   store.sleepMonth = date.slice(0, 7);
   closeModal();
   saveState();

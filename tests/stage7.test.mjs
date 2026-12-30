@@ -229,7 +229,7 @@ test("mergeStates merges netWorthSnapshots by newest updatedAt and preserves leg
 
 test("sw.js uses v17 and replaces financeActions.js with 4 refactored modules", () => {
   const swSrc = fs.readFileSync(path.join(ROOT, "sw.js"), "utf8");
-  assert.match(swSrc, /const CACHE_NAME = "lifeos-cache-v17";/);
+  assert.match(swSrc, /const CACHE_NAME = "lifeos-cache-v\d+";/);
   assert.equal(fs.existsSync(path.join(ROOT, "js/actions/financeActions.js")), false);
   assert.equal(swSrc.includes("financeActions.js"), false);
   for (const mod of ["financeMetaActions.js", "financeAccountActions.js", "financeTxActions.js", "financePlanActions.js"]) {

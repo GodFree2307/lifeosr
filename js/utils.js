@@ -164,10 +164,67 @@ export function avgClockTime(hhmmList) {
   return `${String(Math.floor(totalMin / 60)).padStart(2, "0")}:${String(totalMin % 60).padStart(2, "0")}`;
 }
 
+export function normalizeExerciseName(name) {
+  return String(name ?? "").trim().replace(/\s+/g, " ");
+}
+
+export function exerciseNameKey(name) {
+  return normalizeExerciseName(name).toLowerCase();
+}
+
 export function parseLoadKg(loadStr) {
   if (!loadStr) return 0;
-  const m = String(loadStr).match(/(\d+(?:[.,]\d+)?)\s*(?:кг|kg)(?![а-яёa-z])/i);
+  const s = String(loadStr);
+  const mult = s.match(/(\d+)\s*[xх×*]\s*(\d+(?:[.,]\d+)?)\s*(?:кг|kg)(?![а-яёa-z])/i);
+  if (mult) {
+    const cnt = parseInt(mult[1], 10);
+    const w = parseFloat(mult[2].replace(",", "."));
+    return cnt > 0 && w > 0 ? roundMoney(cnt * w) : 0;
+  }
+  const m = s.match(/(\d+(?:[.,]\d+)?)\s*(?:кг|kg)(?![а-яёa-z])/i);
   return m ? (parseFloat(m[1].replace(",", ".")) || 0) : 0;
+}
+
+export function calcExerciseMetrics(ex) {
+  const sets = Math.max(1, Number(ex?.sets) || 1);
+  const reps = Math.max(1, Number(ex?.reps) || 1);
+  const unit = ex?.unit === "sec" ? "sec" : "reps";
+  const kg = parseLoadKg(ex?.load);
+  const volume = sets * reps;
+  const tonnage = kg > 0 ? roundMoney(volume * kg) : 0;
+  return { sets, reps, unit, kg, volume, tonnage, maxWeight: kg };
+}
+
+export function formatClockFromDate(dateOrMs) {
+  const d = dateOrMs instanceof Date ? dateOrMs : new Date(dateOrMs);
+  if (isNaN(d.getTime())) return "00:00";
+  return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+}
+
+export function calcClockDeviationMin(hhmmList) {
+  if (!hhmmList || !hhmmList.length) return null;
+  const mins = [];
+  let sumSin = 0, sumCos = 0;
+  hhmmList.forEach(str => {
+    if (!str || !String(str).includes(":")) return;
+    const [h, m] = String(str).split(":").map(Number);
+    if (isNaN(h) || isNaN(m) || h < 0 || h > 23 || m < 0 || m > 59) return;
+    const tMin = h * 60 + m;
+    const angle = (tMin / 1440) * 2 * Math.PI;
+    sumSin += Math.sin(angle);
+    sumCos += Math.cos(angle);
+    mins.push(tMin);
+  });
+  if (mins.length < 2 || Math.hypot(sumSin, sumCos) < 1e-9) return null;
+  let avgAngle = Math.atan2(sumSin, sumCos);
+  if (avgAngle < 0) avgAngle += 2 * Math.PI;
+  const meanMin = ((avgAngle / (2 * Math.PI)) * 1440 + 1440) % 1440;
+  const sumDiff = mins.reduce((acc, tMin) => {
+    let d = Math.abs(tMin - meanMin);
+    if (d > 720) d = 1440 - d;
+    return acc + d;
+  }, 0);
+  return Math.round(sumDiff / mins.length);
 }
 
 export function fmtCompactAxis(val) {
