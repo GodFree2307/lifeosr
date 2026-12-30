@@ -20,7 +20,8 @@ export const ACCENT_PRESETS = {
   violet:  { name: "Фиолетовый", dark: "#8b5cf6", light: "#6d28d9", softDark: "rgba(139, 92, 246, 0.16)",  softLight: "rgba(109, 40, 217, 0.12)" }
 };
 
-export const DEFAULT_CATEGORIES = ["Продукты", "Транспорт", "Кафе", "Связь", "Здоровье", "Развлечения", "Дом", "Зарплата"];
+export const DEFAULT_CATEGORIES = ["Продукты", "Транспорт", "Кафе", "Связь", "Здоровье", "Развлечения", "Дом", "Одежда"];
+export const DEFAULT_INCOME_CATEGORIES = ["Зарплата", "Подработка", "Кэшбэк", "Возврат", "Проценты", "Подарок", "Дивиденды"];
 
 export const CURRENCIES = {
   RUB: { symbol: "₽", name: "Российский рубль" },

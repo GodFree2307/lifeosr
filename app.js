@@ -46,7 +46,10 @@ import { renderWorkouts } from "./js/pages/workouts.js";
 import { renderSleep } from "./js/pages/sleep.js";
 import { renderInsights } from "./js/pages/insights.js";
 
-import * as financeActions from "./js/actions/financeActions.js";
+import * as financeMetaActions from "./js/actions/financeMetaActions.js";
+import * as financeAccountActions from "./js/actions/financeAccountActions.js";
+import * as financeTxActions from "./js/actions/financeTxActions.js";
+import * as financePlanActions from "./js/actions/financePlanActions.js";
 import * as habitsActions from "./js/actions/habitsActions.js";
 import * as workoutsActions from "./js/actions/workoutsActions.js";
 import * as sleepActions from "./js/actions/sleepActions.js";
@@ -71,7 +74,7 @@ if ("serviceWorker" in navigator && window.location.protocol.startsWith("http"))
 }
 
 const VALID_PAGES = new Set(["dashboard", "finance", "habits", "workouts", "sleep", "insights"]);
-const VALID_FINANCE_TABS = new Set(["overview", "history", "analytics", "goals", "recurring", "debts"]);
+const VALID_FINANCE_TABS = new Set(["overview", "history", "analytics", "calendar", "goals", "recurring", "debts"]);
 
 // --- URL Hash Routing ---
 function getCurrentRouteHash() {
@@ -142,12 +145,12 @@ function openDayInHabits(iso) {
 
 function setFinanceTabAndHash(t) {
   if (!VALID_FINANCE_TABS.has(t)) return;
-  financeActions.setFinanceTab(t);
+  financeMetaActions.setFinanceTab(t);
   syncUrlHash(false);
 }
 
 function openHistoryForCategoryAndHash(cat, month) {
-  financeActions.openHistoryForCategory(cat, month);
+  financeMetaActions.openHistoryForCategory(cat, month);
   syncUrlHash(false);
 }
 
@@ -156,7 +159,7 @@ registerStateHooks({ onRender: render, onSaveCloud: scheduleCloudPush });
 registerOnCloseModal(workoutsActions.stopRestTimerInternal);
 registerUiRender(render);
 registerSyncRender(render);
-financeActions.registerFinanceRender(render);
+financeMetaActions.registerFinanceRender(render);
 habitsActions.registerHabitsRender(render);
 workoutsActions.registerWorkoutsRender(render);
 sleepActions.registerSleepRender(render);
@@ -204,54 +207,60 @@ Object.assign(window, {
 
   // Finance
   setFinanceTab: setFinanceTabAndHash,
-  setAnalyticsMonth: financeActions.setAnalyticsMonth,
-  setHistoryFilter: financeActions.setHistoryFilter,
-  resetHistoryFilters: financeActions.resetHistoryFilters,
-  showMoreHistory: financeActions.showMoreHistory,
-  showAllHistory: financeActions.showAllHistory,
+  setAnalyticsMonth: financeMetaActions.setAnalyticsMonth,
+  setNetWorthMonths: financeMetaActions.setNetWorthMonths,
+  setHistoryFilter: financeMetaActions.setHistoryFilter,
+  resetHistoryFilters: financeMetaActions.resetHistoryFilters,
+  showMoreHistory: financeMetaActions.showMoreHistory,
+  showAllHistory: financeMetaActions.showAllHistory,
   openHistoryForCategory: openHistoryForCategoryAndHash,
-  openCategoryManagerModal: financeActions.openCategoryManagerModal,
-  renameCategory: financeActions.renameCategory,
-  changeBaseCurrency: financeActions.changeBaseCurrency,
-  toggleArchivedAccounts: financeActions.toggleArchivedAccounts,
-  toggleArchiveAccount: financeActions.toggleArchiveAccount,
-  setDefaultAccount: financeActions.setDefaultAccount,
-  openAccountModal: financeActions.openAccountModal,
-  saveAccount: financeActions.saveAccount,
-  deleteAccount: financeActions.deleteAccount,
-  openTxModal: financeActions.openTxModal,
-  duplicateTx: financeActions.duplicateTx,
-  onTxTypeChange: financeActions.onTxTypeChange,
-  updateTxConversion: financeActions.updateTxConversion,
-  updateTxConvFromRate: financeActions.updateTxConvFromRate,
-  saveTx: financeActions.saveTx,
-  deleteTx: financeActions.deleteTx,
-  fetchLiveRates: financeActions.fetchLiveRates,
-  openRatesModal: financeActions.openRatesModal,
-  saveRates: financeActions.saveRates,
-  openBudgetModal: financeActions.openBudgetModal,
-  saveBudget: financeActions.saveBudget,
-  deleteBudget: financeActions.deleteBudget,
-  openGoalModal: financeActions.openGoalModal,
-  saveGoal: financeActions.saveGoal,
-  openTopUpGoalModal: financeActions.openTopUpGoalModal,
-  confirmTopUpGoal: financeActions.confirmTopUpGoal,
-  deleteGoal: financeActions.deleteGoal,
-  openRecurringModal: financeActions.openRecurringModal,
-  saveRecurring: financeActions.saveRecurring,
-  runRecurring: financeActions.runRecurring,
-  runDueRecurring: financeActions.runDueRecurring,
-  deleteRecurring: financeActions.deleteRecurring,
-  openDebtModal: financeActions.openDebtModal,
-  saveDebt: financeActions.saveDebt,
-  openPayDebtModal: financeActions.openPayDebtModal,
-  confirmPayDebt: financeActions.confirmPayDebt,
-  deleteDebt: financeActions.deleteDebt,
-  openQuickExpenseModal: financeActions.openQuickExpenseModal,
-  saveQuickExpense: financeActions.saveQuickExpense,
-  runQuickExpense: financeActions.runQuickExpense,
-  deleteQuickExpense: financeActions.deleteQuickExpense,
-  exportTransactionsCSV: financeActions.exportTransactionsCSV,
+  openCategoryManagerModal: financeMetaActions.openCategoryManagerModal,
+  renameCategory: financeMetaActions.renameCategory,
+  changeBaseCurrency: financeMetaActions.changeBaseCurrency,
+  toggleArchivedAccounts: financeAccountActions.toggleArchivedAccounts,
+  toggleArchiveAccount: financeAccountActions.toggleArchiveAccount,
+  setDefaultAccount: financeAccountActions.setDefaultAccount,
+  openAccountModal: financeAccountActions.openAccountModal,
+  saveAccount: financeAccountActions.saveAccount,
+  deleteAccount: financeAccountActions.deleteAccount,
+  openReconcileModal: financeAccountActions.openReconcileModal,
+  onReconcileInput: financeAccountActions.onReconcileInput,
+  confirmReconcileAccount: financeAccountActions.confirmReconcileAccount,
+  openTxModal: financeTxActions.openTxModal,
+  duplicateTx: financeTxActions.duplicateTx,
+  onTxTypeChange: financeTxActions.onTxTypeChange,
+  updateTxConversion: financeTxActions.updateTxConversion,
+  updateTxConvFromRate: financeTxActions.updateTxConvFromRate,
+  saveTx: financeTxActions.saveTx,
+  deleteTx: financeTxActions.deleteTx,
+  fetchLiveRates: financeAccountActions.fetchLiveRates,
+  openRatesModal: financeAccountActions.openRatesModal,
+  saveRates: financeAccountActions.saveRates,
+  openBudgetModal: financePlanActions.openBudgetModal,
+  saveBudget: financePlanActions.saveBudget,
+  deleteBudget: financePlanActions.deleteBudget,
+  openGoalModal: financePlanActions.openGoalModal,
+  saveGoal: financePlanActions.saveGoal,
+  openTopUpGoalModal: financePlanActions.openTopUpGoalModal,
+  confirmTopUpGoal: financePlanActions.confirmTopUpGoal,
+  deleteGoal: financePlanActions.deleteGoal,
+  onRecurringFreqChange: financePlanActions.onRecurringFreqChange,
+  openRecurringModal: financePlanActions.openRecurringModal,
+  saveRecurring: financePlanActions.saveRecurring,
+  runRecurring: financePlanActions.runRecurring,
+  runDueRecurring: financePlanActions.runDueRecurring,
+  deleteRecurring: financePlanActions.deleteRecurring,
+  onDebtDirectionChange: financePlanActions.onDebtDirectionChange,
+  openDebtModal: financePlanActions.openDebtModal,
+  saveDebt: financePlanActions.saveDebt,
+  openPayDebtModal: financePlanActions.openPayDebtModal,
+  confirmPayDebt: financePlanActions.confirmPayDebt,
+  deleteDebt: financePlanActions.deleteDebt,
+  openQuickExpenseModal: financePlanActions.openQuickExpenseModal,
+  saveQuickExpense: financePlanActions.saveQuickExpense,
+  runQuickExpense: financePlanActions.runQuickExpense,
+  deleteQuickExpense: financePlanActions.deleteQuickExpense,
+  exportTransactionsCSV: financeTxActions.exportTransactionsCSV,
 
   // Habits & Tasks
   onDayNoteInput: habitsActions.onDayNoteInput,
@@ -397,6 +406,8 @@ if (!applyHashRoute()) {
 }
 render();
 updateSyncUI();
+financeMetaActions.recordCurrentNetWorthSnapshot();
+financeAccountActions.maybeAutoRefreshRates();
 settingsActions.checkBrowserNotifications();
 settingsActions.checkDailyReportReminder();
 setInterval(() => {

@@ -1,25 +1,41 @@
 // =========================================================================
-// СТРАНИЦА: ФИНАНСЫ (ОБЗОР, ИСТОРИЯ, АНАЛИТИКА, ЦЕЛИ, РЕГУЛЯРНЫЕ, ДОЛГИ)
+// СТРАНИЦА: ФИНАНСЫ (ОБЗОР, ИСТОРИЯ, АНАЛИТИКА, КАЛЕНДАРЬ, ЦЕЛИ, РЕГУЛЯРНЫЕ, ДОЛГИ)
 // =========================================================================
 import { CURRENCIES, CAT_COLORS } from "../constants.js";
-import { esc, todayISO, fmtCompactAxis, prevMonthISO } from "../utils.js";
+import { esc, todayISO, offsetISO, fmtCompactAxis, prevMonthISO, diffDaysISO } from "../utils.js";
 import { store } from "../state.js";
+import { renderLineChart } from "../charts.js";
 import {
   convertAmount,
   fmtMoney,
-  daysUntilDayOfMonth,
-  isRecurringPaidThisMonth,
+  getDebtDirection,
+  getRecurringMonthlyFactor,
+  getRecurringScheduleLabel,
+  getRecurringNextDate,
+  isRecurringPaidInCurrentPeriod,
+  isRecurringDueNow,
   getActiveAccounts,
   getTotalsInBase,
   getDefaultAccountId,
   getOrderedAccounts,
   getOrderedTransactions,
   getFreeMoneyStats,
+  getCashflowForecast,
+  getNetWorthHistory,
   filterTransactionsList,
   getDepositMonthlyIncome,
   getGoalMonthlyNeed,
   getDebtPayoffEstimate
 } from "../selectors.js";
+
+function fmtHistoryDateLabel(iso) {
+  const t = todayISO();
+  if (iso === t) return "Сегодня";
+  if (iso === offsetISO(-1, t)) return "Вчера";
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(iso || "")) return iso || "Без даты";
+  const [y, m, d] = iso.split("-").map(Number);
+  return new Date(y, m - 1, d).toLocaleDateString("ru-RU", { day: "numeric", month: "long", year: y === Number(t.slice(0, 4)) ? undefined : "numeric" });
+}
 
 export function renderTxItem(tx) {
   const acc = store.state.accounts.find(a => a.id === tx.accountId);
@@ -56,12 +72,58 @@ export function renderTxItem(tx) {
 
 export function renderFinanceHistoryResults() {
   const base = store.state.settings.baseCurrency;
-  const filtered = filterTransactionsList(getOrderedTransactions());
+  const sortBy = store.historyFilter.sortBy || "date_desc";
+  let filtered = filterTransactionsList(getOrderedTransactions());
+  if (sortBy === "date_asc") {
+    filtered = [...filtered].reverse();
+  } else if (sortBy === "amount_desc") {
+    filtered = [...filtered].sort((a, b) => convertAmount(b.amount, b.currency, base) - convertAmount(a.amount, a.currency, base));
+  } else if (sortBy === "amount_asc") {
+    filtered = [...filtered].sort((a, b) => convertAmount(a.amount, a.currency, base) - convertAmount(b.amount, b.currency, base));
+  }
+
   const sumInc = filtered.filter(t => t.type === "income").reduce((s, t) => s + convertAmount(t.amount, t.currency, base), 0);
   const sumExp = filtered.filter(t => t.type === "expense").reduce((s, t) => s + convertAmount(t.amount, t.currency, base), 0);
   const limit = Math.max(10, Number(store.historyLimit) || 50);
   const visible = filtered.slice(0, limit);
   const remaining = filtered.length - visible.length;
+
+  let listHtml = "";
+  if (!visible.length) {
+    listHtml = `<div class="empty-state">По выбранным фильтрам операций нет</div>`;
+  } else if (sortBy === "date_desc" || sortBy === "date_asc") {
+    const groups = [];
+    const map = new Map();
+    visible.forEach(tx => {
+      const key = tx.date || "";
+      if (!map.has(key)) {
+        const g = { date: key, items: [], inc: 0, exp: 0 };
+        map.set(key, g);
+        groups.push(g);
+      }
+      const grp = map.get(key);
+      grp.items.push(tx);
+      if (tx.type === "income") grp.inc += convertAmount(tx.amount, tx.currency, base);
+      else if (tx.type === "expense") grp.exp += convertAmount(tx.amount, tx.currency, base);
+    });
+    listHtml = groups.map(g => {
+      const parts = [];
+      if (g.inc > 0) parts.push(`<span class="text-green">+${fmtMoney(g.inc, base)}</span>`);
+      if (g.exp > 0) parts.push(`<span class="text-red">−${fmtMoney(g.exp, base)}</span>`);
+      return `
+        <div class="history-date-group">
+          <div class="history-date-header">
+            <span>${esc(fmtHistoryDateLabel(g.date))}</span>
+            <span class="history-date-sums money-nowrap">${parts.join(" • ")}</span>
+          </div>
+          ${g.items.map(renderTxItem).join("")}
+        </div>
+      `;
+    }).join("");
+  } else {
+    listHtml = visible.map(renderTxItem).join("");
+  }
+
   return {
     count: filtered.length,
     html: `
@@ -71,8 +133,7 @@ export function renderFinanceHistoryResults() {
         <span class="text-red">Расходы: <b>−${fmtMoney(sumExp, base)}</b></span>
         <span>Сальдо: <b>${fmtMoney(sumInc - sumExp, base)}</b></span>
       </div>
-
-      ${visible.length ? visible.map(renderTxItem).join("") : `<div class="empty-state">По выбранным фильтрам операций нет</div>`}
+      ${listHtml}
       ${remaining > 0 ? `
         <div style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin-top:14px;padding-top:12px;border-top:1px solid var(--border);">
           <button type="button" class="btn btn-sm" onclick="showMoreHistory()">Показать ещё (+50)</button>
@@ -86,10 +147,19 @@ export function renderFinanceHistoryResults() {
 export function renderFinanceHistory() {
   const state = store.state;
   const hf = store.historyFilter;
+  const base = state.settings.baseCurrency;
   const monthsSet = [...new Set(state.transactions.map(t => t.date.slice(0, 7)))].sort().reverse();
   const categoriesSet = [...new Set(state.transactions.map(t => (t.category || "").trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b, "ru"));
   const res = renderFinanceHistoryResults();
-  const hasActiveFilters = hf.month !== "all" || hf.type !== "all" || hf.category !== "all" || hf.accountId !== "all" || (hf.query || "").trim() !== "";
+  const hasActiveFilters =
+    hf.month !== "all" ||
+    hf.type !== "all" ||
+    hf.category !== "all" ||
+    hf.accountId !== "all" ||
+    (hf.query || "").trim() !== "" ||
+    String(hf.minAmount || "").trim() !== "" ||
+    String(hf.maxAmount || "").trim() !== "" ||
+    (hf.sortBy && hf.sortBy !== "date_desc");
 
   return `
     <div class="card">
@@ -138,8 +208,16 @@ export function renderFinanceHistory() {
         </div>
       ` : ""}
 
-      <div style="margin-bottom:12px;">
+      <div class="history-filter-row2" style="margin-bottom:12px;">
         <input id="history-search-input" value="${esc(hf.query)}" placeholder="Поиск по заметке или категории..." oninput="setHistoryFilter('query', this.value)" />
+        <input type="number" step="1" min="0" value="${esc(hf.minAmount || "")}" placeholder="Сумма от (${base})" oninput="setHistoryFilter('minAmount', this.value)" aria-label="Сумма от" />
+        <input type="number" step="1" min="0" value="${esc(hf.maxAmount || "")}" placeholder="Сумма до (${base})" oninput="setHistoryFilter('maxAmount', this.value)" aria-label="Сумма до" />
+        <select onchange="setHistoryFilter('sortBy', this.value)" aria-label="Сортировка">
+          <option value="date_desc" ${(hf.sortBy || "date_desc") === "date_desc" ? "selected" : ""}>Дата (новые)</option>
+          <option value="date_asc" ${hf.sortBy === "date_asc" ? "selected" : ""}>Дата (старые)</option>
+          <option value="amount_desc" ${hf.sortBy === "amount_desc" ? "selected" : ""}>Сумма (больше)</option>
+          <option value="amount_asc" ${hf.sortBy === "amount_asc" ? "selected" : ""}>Сумма (меньше)</option>
+        </select>
       </div>
 
       <div id="history-results">${res.html}</div>
@@ -182,6 +260,7 @@ export function renderFinanceAnalytics() {
   const daysInSelMonth = new Date(aYr, aMo, 0).getDate();
   const isCurrentMonth = analyticsMonth === curMonth;
   const daysElapsed = isCurrentMonth ? Math.max(1, new Date().getDate()) : daysInSelMonth;
+  const monthProgressPct = Math.min(100, Math.round((daysElapsed / daysInSelMonth) * 100));
   const avgDailyExp = totalMonthExp / daysElapsed;
   const projExp = isCurrentMonth ? avgDailyExp * daysInSelMonth : totalMonthExp;
 
@@ -193,6 +272,25 @@ export function renderFinanceAnalytics() {
     const cls = pct === 0 ? "badge-accent" : isGood ? "badge-green" : "badge-red";
     return `<span class="badge ${cls}">${arrow} ${pct > 0 ? "+" : ""}${pct}% к ${prevMonth}</span>`;
   };
+
+  // Net Worth History (S2.6)
+  const nwMonths = Number(store.netWorthMonths) === 12 ? 12 : 6;
+  const nwHistory = getNetWorthHistory(nwMonths);
+  const nwFirst = nwHistory[0]?.netWorth || 0;
+  const nwLast = nwHistory[nwHistory.length - 1]?.netWorth || 0;
+  const nwDelta = nwLast - nwFirst;
+  const nwChartSvg = renderLineChart(
+    nwHistory.map(p => ({
+      label: p.label,
+      value: p.netWorth,
+      tip: `${p.key}: ${fmtMoney(p.netWorth, base)}${p.isSnapshot ? " (снимок)" : " (расчёт)"}`
+    })),
+    "var(--accent)",
+    CURRENCIES[base]?.symbol || base,
+    null,
+    false,
+    true
+  );
 
   // SVG Donut chart
   const R = 70, C = 2 * Math.PI * R;
@@ -252,7 +350,7 @@ export function renderFinanceAnalytics() {
     `;
   }).join("");
 
-  // 3. Месячные лимиты с расчётом профицита/дефицита
+  // 3. Месячные лимиты с темпом расхода (Budget Pace)
   const budgets = state.budgets || [];
   let totalBudgetLimit = 0, totalBudgetSpent = 0;
   const budgetRows = budgets.map(b => {
@@ -290,8 +388,22 @@ export function renderFinanceAnalytics() {
 
       <div class="card">
         <div class="card-header">
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+            <h2 class="card-title">📈 Динамика чистого капитала (${nwMonths} мес.)</h2>
+            <span class="badge ${nwDelta >= 0 ? "badge-green" : "badge-red"}">${nwDelta >= 0 ? "+" : "−"}${fmtMoney(Math.abs(nwDelta), base)}</span>
+          </div>
+          <div style="display:flex;gap:6px;">
+            <button type="button" class="btn btn-xs ${nwMonths === 6 ? "btn-primary" : ""}" onclick="setNetWorthMonths(6)">6 мес.</button>
+            <button type="button" class="btn btn-xs ${nwMonths === 12 ? "btn-primary" : ""}" onclick="setNetWorthMonths(12)">12 мес.</button>
+          </div>
+        </div>
+        ${nwChartSvg}
+      </div>
+
+      <div class="card">
+        <div class="card-header">
           <h2 class="card-title">🎯 Месячные лимиты по категориям (${analyticsMonth})</h2>
-          <div style="display:flex;gap:8px;align-items:center;">
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
             <input type="month" value="${analyticsMonth}" style="width:auto;" onchange="setAnalyticsMonth(this.value)" />
             <button class="btn btn-sm btn-primary" onclick="openBudgetModal()">+ Лимит</button>
           </div>
@@ -301,10 +413,16 @@ export function renderFinanceAnalytics() {
             <span>Общий лимит: <b>${fmtMoney(totalBudgetLimit, base)}</b></span>
             <span>Потрачено: <b>${fmtMoney(totalBudgetSpent, base)}</b></span>
             <span>${totalBudgetDiff >= 0 ? "Профицит" : "Дефицит"}: <b class="${totalBudgetDiff >= 0 ? "text-green" : "text-red"}">${totalBudgetDiff >= 0 ? "+" : "−"}${fmtMoney(Math.abs(totalBudgetDiff), base)}</b></span>
+            ${isCurrentMonth ? `<span class="text-muted">Прошло <b>${monthProgressPct}%</b> месяца</span>` : ""}
           </div>
           <div class="stack" style="gap:12px;">
             ${budgetRows.map(b => {
               const barColor = b.pct > 100 ? "var(--red)" : b.pct >= 80 ? "var(--amber)" : "var(--green)";
+              const paceBadge = isCurrentMonth && b.pct <= 100
+                ? (b.pct > monthProgressPct + 5
+                  ? `<span class="badge badge-amber">⚡ Темп выше плана</span>`
+                  : `<span class="badge badge-accent">✓ В темпе</span>`)
+                : "";
               return `
                 <div style="padding-bottom:10px;border-bottom:1px solid var(--border);">
                   <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:5px;">
@@ -313,6 +431,7 @@ export function renderFinanceAnalytics() {
                       <span class="badge ${b.diff >= 0 ? "badge-green" : "badge-red"}">
                         ${b.diff >= 0 ? `Профицит +${fmtMoney(b.diff, base)}` : `Дефицит −${fmtMoney(Math.abs(b.diff), base)}`}
                       </span>
+                      ${paceBadge}
                     </div>
                     <div style="display:flex;align-items:center;gap:6px;">
                       <span style="font-size:12.5px;"><b>${fmtMoney(b.spentBase, base)}</b> / ${fmtMoney(b.limitBase, base)} (${b.pct}%)</span>
@@ -320,8 +439,9 @@ export function renderFinanceAnalytics() {
                       <button class="btn btn-xs btn-danger" onclick="deleteBudget('${b.id}')" aria-label="Удалить лимит">✕</button>
                     </div>
                   </div>
-                  <div class="progress-bar">
+                  <div class="progress-bar budget-pace-bar">
                     <div class="progress-fill" style="width:${Math.min(100, b.pct)}%;background:${barColor};"></div>
+                    ${isCurrentMonth ? `<div class="budget-pace-marker" style="left:${monthProgressPct}%;" title="Пройдено ${monthProgressPct}% месяца"></div>` : ""}
                   </div>
                 </div>
               `;
@@ -405,10 +525,85 @@ export function renderFinanceAnalytics() {
   `;
 }
 
+export function renderFinanceCalendar() {
+  const forecast = getCashflowForecast(30);
+  const { base } = forecast;
+  return `
+    <div class="stack">
+      <div class="grid-3">
+        <div class="card">
+          <div class="kpi-label">Ликвидные средства сейчас</div>
+          <div class="kpi-value money-nowrap">${fmtMoney(forecast.startLiquid, base)}</div>
+          <div class="kpi-sub">Карты и счета (без вкладов)</div>
+        </div>
+        <div class="card">
+          <div class="kpi-label">Минимум за 30 дней</div>
+          <div class="kpi-value money-nowrap ${forecast.minBalance < 0 ? "text-red" : "text-green"}">${fmtMoney(forecast.minBalance, base)}</div>
+          <div class="kpi-sub">${forecast.minBalanceDate}</div>
+        </div>
+        <div class="card">
+          <div class="kpi-label">Прогноз через 30 дней</div>
+          <div class="kpi-value money-nowrap ${forecast.endBalance < 0 ? "text-red" : ""}">${fmtMoney(forecast.endBalance, base)}</div>
+          <div class="kpi-sub">Приход: <b class="text-green">+${fmtMoney(forecast.totalIn, base)}</b> • Расход: <b class="text-red">−${fmtMoney(forecast.totalOut, base)}</b></div>
+        </div>
+      </div>
+
+      ${forecast.hasGap ? `
+        <div class="alert-banner urgent">
+          <div>⚠️ <b>Риск кассового разрыва!</b> ${forecast.minBalanceDate} прогнозируемый остаток уйдёт в минус: <b>${fmtMoney(forecast.minBalance, base)}</b>.</div>
+        </div>
+      ` : ""}
+
+      <div class="card">
+        <div class="card-header">
+          <h2 class="card-title">📅 Календарь платежей на 30 дней</h2>
+          <span class="text-muted" style="font-size:12px;">Событий: ${forecast.events.length}</span>
+        </div>
+        ${forecast.events.length ? forecast.events.map(ev => {
+          const kindBadge = ev.kind === "deposit"
+            ? `<span class="badge badge-cyan">🏦 Вклад</span>`
+            : ev.kind === "debt"
+              ? `<span class="badge ${ev.direction === "owed" ? "badge-green" : "badge-amber"}">${ev.direction === "owed" ? "🤝 Возврат" : "🧾 Долг"}</span>`
+              : `<span class="badge badge-accent">🔁 Регулярный</span>`;
+          const deltaHtml = ev.kind === "deposit"
+            ? `<span class="text-muted money-nowrap">Вклад: ${fmtMoney(ev.maturityAmount, base)}</span>`
+            : `<span class="${ev.delta >= 0 ? "text-green" : "text-red"} money-nowrap" style="font-weight:700;">${ev.delta >= 0 ? "+" : "−"}${fmtMoney(Math.abs(ev.delta), base)}</span>`;
+          const actionBtn = ev.kind === "recurring"
+            ? `<button class="btn btn-xs btn-primary" onclick="runRecurring('${ev.id}')">Провести</button>`
+            : ev.kind === "debt"
+              ? `<button class="btn btn-xs btn-green" onclick="openPayDebtModal('${ev.id}')">${ev.direction === "owed" ? "Получить" : "Внести"}</button>`
+              : "";
+          return `
+            <div class="list-item calendar-event-row">
+              <div style="min-width:0;flex:1;">
+                <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                  <strong class="money-nowrap">${ev.date}</strong>
+                  ${kindBadge}
+                  ${ev.overdue ? `<span class="badge badge-red">Просрочено (${ev.originalDate})</span>` : ""}
+                </div>
+                <div style="margin-top:3px;font-weight:600;">${esc(ev.title)}</div>
+              </div>
+              <div class="calendar-event-right">
+                ${deltaHtml}
+                <span class="calendar-balance-pill ${ev.balanceAfter < 0 ? "neg" : ""}">Остаток: ${fmtMoney(ev.balanceAfter, base)}</span>
+                ${actionBtn}
+              </div>
+            </div>
+          `;
+        }).join("") : `<div class="empty-state">На ближайшие 30 дней плановых платежей, возвратов или окончания вкладов нет.</div>`}
+      </div>
+    </div>
+  `;
+}
+
 export function renderFinance() {
   const state = store.state;
   const financeTab = store.financeTab;
-  const { base, assets, debts, netWorth } = getTotalsInBase();
+  const { base, assets, debts, receivables, netWorth } = getTotalsInBase();
+  const ratesTs = Number(state.settings?.ratesUpdatedAt || 0);
+  const ratesBadge = ratesTs > 0
+    ? `Курсы от ${new Date(ratesTs).toLocaleDateString("ru-RU", { day: "2-digit", month: "2-digit" })}`
+    : "Курсы вручную";
 
   let tabBody = "";
   if (financeTab === "overview") {
@@ -429,7 +624,7 @@ export function renderFinance() {
         <div class="card">
           <div class="kpi-label">Обязательные платежи (остаток)</div>
           <div class="kpi-value">${fmtMoney(fm.remainingMandatory, base)}</div>
-          <div class="kpi-sub">Регулярные + долги до конца месяца</div>
+          <div class="kpi-sub">Регулярные + мои долги до конца месяца</div>
         </div>
       </div>
 
@@ -487,6 +682,7 @@ export function renderFinance() {
                     ${a.currency !== base ? `<div class="text-muted money-nowrap" style="font-size:11.5px;">≈ ${fmtMoney(convertAmount(a.balance, a.currency, base), base)}</div>` : ""}
                   </div>
                   <div class="account-actions">
+                    <button class="btn btn-xs" onclick="openReconcileModal('${a.id}')" title="Сверить баланс" aria-label="Сверить баланс">⚖️</button>
                     <button class="btn btn-xs" onclick="setDefaultAccount('${a.id}')" title="${isDef ? "Основной счёт" : "Сделать основным"}" aria-label="Сделать основным счётом" style="${isDef ? "color:var(--amber);border-color:var(--amber);" : ""}">${isDef ? "★" : "☆"}</button>
                     <button class="btn btn-xs" onclick="toggleArchiveAccount('${a.id}')" title="В архив (история сохранится)" aria-label="Архивировать счёт">📦</button>
                     <button class="btn btn-xs" onclick="openAccountModal('${a.id}')" aria-label="Редактировать счёт">✎</button>
@@ -531,6 +727,8 @@ export function renderFinance() {
     tabBody = renderFinanceHistory();
   } else if (financeTab === "analytics") {
     tabBody = renderFinanceAnalytics();
+  } else if (financeTab === "calendar") {
+    tabBody = renderFinanceCalendar();
   } else if (financeTab === "goals") {
     tabBody = `
       <div class="card">
@@ -584,11 +782,11 @@ export function renderFinance() {
       </div>
     `;
   } else if (financeTab === "recurring") {
-    const todayDay = new Date().getDate();
-    const dueList = state.recurring.filter(r => !isRecurringPaidThisMonth(r) && Number(r.dayOfMonth) <= todayDay && state.accounts.some(a => a.id === r.accountId));
-    const totalRecExp = state.recurring.filter(r => r.type !== "income").reduce((s, r) => s + convertAmount(r.amount, r.currency, base), 0);
-    const totalRecInc = state.recurring.filter(r => r.type === "income").reduce((s, r) => s + convertAmount(r.amount, r.currency, base), 0);
-    const unpaidCount = state.recurring.filter(r => !isRecurringPaidThisMonth(r)).length;
+    const t = todayISO();
+    const dueList = state.recurring.filter(r => isRecurringDueNow(r, t) && state.accounts.some(a => a.id === r.accountId));
+    const totalRecExp = state.recurring.filter(r => r.type !== "income").reduce((s, r) => s + convertAmount(r.amount, r.currency, base) * getRecurringMonthlyFactor(r), 0);
+    const totalRecInc = state.recurring.filter(r => r.type === "income").reduce((s, r) => s + convertAmount(r.amount, r.currency, base) * getRecurringMonthlyFactor(r), 0);
+    const unpaidCount = state.recurring.filter(r => !isRecurringPaidInCurrentPeriod(r, t)).length;
     tabBody = `
       <div class="card">
         <div class="card-header">
@@ -600,26 +798,30 @@ export function renderFinance() {
         </div>
         ${state.recurring.length ? `
           <div style="display:flex;gap:12px;flex-wrap:wrap;padding:9px 12px;border-radius:10px;background:var(--bg);border:1px solid var(--border);margin-bottom:12px;font-size:12.5px;">
-            <span>В месяц: <b class="text-red">−${fmtMoney(totalRecExp, base)}</b>${totalRecInc > 0 ? ` / <b class="text-green">+${fmtMoney(totalRecInc, base)}</b>` : ""}</span>
-            <span>Осталось в этом мес.: <b>${unpaidCount}</b></span>
+            <span>≈ В месяц: <b class="text-red">−${fmtMoney(totalRecExp, base)}</b>${totalRecInc > 0 ? ` / <b class="text-green">+${fmtMoney(totalRecInc, base)}</b>` : ""}</span>
+            <span>Не проведено в тек. периоде: <b>${unpaidCount}</b></span>
           </div>
         ` : ""}
         ${state.recurring.length ? state.recurring.map(r => {
           const acc = state.accounts.find(a => a.id === r.accountId);
-          const daysLeft = daysUntilDayOfMonth(Number(r.dayOfMonth));
-          const isPaid = isRecurringPaidThisMonth(r);
-          const isOverdueThisMonth = !isPaid && Number(r.dayOfMonth) < todayDay;
+          const isPaid = isRecurringPaidInCurrentPeriod(r, t);
+          const nextDate = getRecurringNextDate(r, t);
+          const diff = diffDaysISO(nextDate, t);
+          const isOverdue = !isPaid && diff < 0;
+          const schedStr = getRecurringScheduleLabel(r);
           const dateMeta = isPaid
-            ? `${r.dayOfMonth}-го числа`
-            : isOverdueThisMonth
-              ? `был ${r.dayOfMonth}-го числа`
-              : `${r.dayOfMonth}-го числа (через ${daysLeft} дн.)`;
+            ? `${schedStr} • след. ${nextDate}`
+            : isOverdue
+              ? `${schedStr} • был ${nextDate}`
+              : diff === 0
+                ? `${schedStr} • сегодня!`
+                : `${schedStr} • через ${diff} дн. (${nextDate})`;
           return `
             <div class="list-item" style="${isPaid ? "background:var(--green-soft);margin:0 -10px;padding:11px 10px;border-radius:10px;border-bottom-color:transparent;" : ""}">
               <div>
                 <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
                   <strong>${esc(r.name)}</strong>
-                  ${isPaid ? `<span class="badge badge-green">✓ Проведён в этом месяце</span>` : isOverdueThisMonth ? `<span class="badge badge-red">Просрочен в этом мес.</span>` : ""}
+                  ${isPaid ? `<span class="badge badge-green">✓ Проведён</span>` : isOverdue ? `<span class="badge badge-red">Просрочен</span>` : ""}
                 </div>
                 <div class="text-muted" style="font-size:12px;">${dateMeta} • ${esc(r.category)} • ${acc ? esc(acc.name) + (acc.archived ? " (архив)" : "") : "—"}</div>
               </div>
@@ -640,68 +842,86 @@ export function renderFinance() {
     `;
   } else if (financeTab === "debts") {
     const debtList = state.debts || [];
-    const totalRemBase = debtList.reduce((s, d) => s + convertAmount(Math.max(0, (Number(d.totalAmount) || 0) - (Number(d.paidAmount) || 0)), d.currency, base), 0);
-    const totalMonthlyBase = debtList
+    const oweList = debtList.filter(d => getDebtDirection(d) === "owe");
+    const owedList = debtList.filter(d => getDebtDirection(d) === "owed");
+    const totalMonthlyBase = oweList
       .filter(d => d.type === "installment" && ((Number(d.totalAmount) || 0) - (Number(d.paidAmount) || 0)) > 0)
       .reduce((s, d) => s + convertAmount(Number(d.monthlyPayment) || 0, d.currency, base), 0);
 
+    const renderDebtCardRow = (d) => {
+      const isOwed = getDebtDirection(d) === "owed";
+      const totalAmt = Number(d.totalAmount) || 0;
+      const paidAmt = Number(d.paidAmount) || 0;
+      const remAmt = Math.max(0, totalAmt - paidAmt);
+      const pct = totalAmt > 0 ? Math.min(100, Math.round((paidAmt / totalAmt) * 100)) : 0;
+      const isClosed = remAmt <= 0;
+      const isInst = d.type === "installment";
+      const est = !isClosed && isInst ? getDebtPayoffEstimate(d) : null;
+      return `
+        <div class="list-item" style="flex-direction:column;align-items:stretch;${isClosed ? "opacity:0.6;" : ""}">
+          <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap;">
+            <div>
+              <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                <strong>${esc(d.creditor)}</strong>
+                <span class="badge ${isClosed ? "badge-green" : isInst ? "badge-amber" : isOwed ? "badge-cyan" : "badge-red"}">
+                  ${isClosed ? (isOwed ? "Возвращён" : "Погашен") : isInst ? `Ежемесячно: ${fmtMoney(d.monthlyPayment, d.currency)}` : "Разовая сумма"}
+                </span>
+              </div>
+              <div class="text-muted" style="font-size:12px;margin-top:3px;">
+                ${isInst && d.paymentDay ? `Платёж ${d.paymentDay}-го числа` : ""}${est ? ` • ~${est.paymentsLeft} плат. (до ${est.payoffMonth})` : ""}${d.dueDate ? `${(isInst && d.paymentDay) || est ? " • " : ""}Срок до ${d.dueDate}` : ""}${d.note ? ` • ${esc(d.note)}` : ""}
+              </div>
+            </div>
+            <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+              ${!isClosed ? `<button class="btn btn-xs btn-green" onclick="openPayDebtModal('${d.id}')">${isOwed ? "Получить возврат" : "Внести платёж"}</button>` : ""}
+              <button class="btn btn-xs" onclick="openDebtModal('${d.id}')" aria-label="Редактировать долг">✎</button>
+              <button class="btn btn-xs btn-danger" onclick="deleteDebt('${d.id}')" aria-label="Удалить долг">✕</button>
+            </div>
+          </div>
+          <div class="progress-bar" style="margin:8px 0 5px;">
+            <div class="progress-fill" style="width:${pct}%;background:${isClosed || isOwed ? "var(--green)" : "var(--amber)"};"></div>
+          </div>
+          <div style="display:flex;justify-content:space-between;font-size:12px;color:var(--text-muted);flex-wrap:wrap;gap:6px;">
+            <span>${isOwed ? "Возвращено" : "Выплачено"}: <b>${fmtMoney(paidAmt, d.currency)}</b> из ${fmtMoney(totalAmt, d.currency)} (${pct}%)</span>
+            <span>Осталось: <b class="${isClosed ? "text-green" : isOwed ? "text-green" : "text-red"}">${fmtMoney(remAmt, d.currency)}</b></span>
+          </div>
+        </div>
+      `;
+    };
+
     tabBody = `
-      <div class="grid-2" style="margin-bottom:16px;">
+      <div class="grid-3" style="margin-bottom:16px;">
         <div class="card">
-          <div class="kpi-label">Общий остаток долгов</div>
-          <div class="kpi-value ${totalRemBase > 0 ? "text-red" : "text-green"}">${fmtMoney(totalRemBase, base)}</div>
-          <div class="kpi-sub">Активных обязательств: ${debtList.filter(d => (Number(d.totalAmount) - Number(d.paidAmount || 0)) > 0).length}</div>
+          <div class="kpi-label">Я должен</div>
+          <div class="kpi-value ${debts > 0 ? "text-red" : "text-green"}">${fmtMoney(debts, base)}</div>
+          <div class="kpi-sub">Активных: ${oweList.filter(d => (Number(d.totalAmount) - Number(d.paidAmount || 0)) > 0).length}</div>
+        </div>
+        <div class="card">
+          <div class="kpi-label">Мне должны</div>
+          <div class="kpi-value ${receivables > 0 ? "text-green" : ""}">${fmtMoney(receivables, base)}</div>
+          <div class="kpi-sub">Активных: ${owedList.filter(d => (Number(d.totalAmount) - Number(d.paidAmount || 0)) > 0).length}</div>
         </div>
         <div class="card">
           <div class="kpi-label">Ежемесячная нагрузка</div>
           <div class="kpi-value">${fmtMoney(totalMonthlyBase, base)}</div>
-          <div class="kpi-sub">Сумма всех ежемесячных платежей</div>
+          <div class="kpi-sub">По моим рассрочкам и кредитам</div>
         </div>
       </div>
 
-      <div class="card">
-        <div class="card-header">
-          <h2 class="card-title">🧾 Долги, кредиты и рассрочки</h2>
-          <button class="btn btn-sm btn-primary" onclick="openDebtModal()">+ Добавить долг</button>
+      <div class="stack">
+        <div class="card">
+          <div class="card-header">
+            <h2 class="card-title">🧾 Я должен</h2>
+            <button class="btn btn-sm btn-primary" onclick="openDebtModal()">+ Добавить долг</button>
+          </div>
+          ${oweList.length ? oweList.map(renderDebtCardRow).join("") : `<div class="empty-state">Долгов нет — отличный результат!</div>`}
         </div>
-        ${debtList.length ? debtList.map(d => {
-          const totalAmt = Number(d.totalAmount) || 0;
-          const paidAmt = Number(d.paidAmount) || 0;
-          const remAmt = Math.max(0, totalAmt - paidAmt);
-          const pct = totalAmt > 0 ? Math.min(100, Math.round((paidAmt / totalAmt) * 100)) : 0;
-          const isClosed = remAmt <= 0;
-          const isInst = d.type === "installment";
-          const est = !isClosed && isInst ? getDebtPayoffEstimate(d) : null;
-          return `
-            <div class="list-item" style="flex-direction:column;align-items:stretch;${isClosed ? "opacity:0.6;" : ""}">
-              <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap;">
-                <div>
-                  <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-                    <strong>${esc(d.creditor)}</strong>
-                    <span class="badge ${isClosed ? "badge-green" : isInst ? "badge-amber" : "badge-red"}">
-                      ${isClosed ? "Погашен" : isInst ? `Ежемесячно: ${fmtMoney(d.monthlyPayment, d.currency)}` : "Разовая сумма"}
-                    </span>
-                  </div>
-                  <div class="text-muted" style="font-size:12px;margin-top:3px;">
-                    ${isInst && d.paymentDay ? `Платёж ${d.paymentDay}-го числа` : ""}${est ? ` • ~${est.paymentsLeft} плат. (до ${est.payoffMonth})` : ""}${d.dueDate ? `${(isInst && d.paymentDay) || est ? " • " : ""}Срок до ${d.dueDate}` : ""}${d.note ? ` • ${esc(d.note)}` : ""}
-                  </div>
-                </div>
-                <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
-                  ${!isClosed ? `<button class="btn btn-xs btn-green" onclick="openPayDebtModal('${d.id}')">Внести платёж</button>` : ""}
-                  <button class="btn btn-xs" onclick="openDebtModal('${d.id}')" aria-label="Редактировать долг">✎</button>
-                  <button class="btn btn-xs btn-danger" onclick="deleteDebt('${d.id}')" aria-label="Удалить долг">✕</button>
-                </div>
-              </div>
-              <div class="progress-bar" style="margin:8px 0 5px;">
-                <div class="progress-fill" style="width:${pct}%;background:${isClosed ? "var(--green)" : "var(--amber)"};"></div>
-              </div>
-              <div style="display:flex;justify-content:space-between;font-size:12px;color:var(--text-muted);flex-wrap:wrap;gap:6px;">
-                <span>Выплачено: <b>${fmtMoney(paidAmt, d.currency)}</b> из ${fmtMoney(totalAmt, d.currency)} (${pct}%)</span>
-                <span>Осталось: <b class="${isClosed ? "text-green" : "text-red"}">${fmtMoney(remAmt, d.currency)}</b></span>
-              </div>
-            </div>
-          `;
-        }).join("") : `<div class="empty-state">Долгов нет — отличный результат!</div>`}
+        <div class="card">
+          <div class="card-header">
+            <h2 class="card-title">🤝 Мне должны</h2>
+            <span class="text-muted" style="font-size:12px;">Учитывается в чистом капитале</span>
+          </div>
+          ${owedList.length ? owedList.map(renderDebtCardRow).join("") : `<div class="empty-state">Записей «Мне должны» пока нет</div>`}
+        </div>
       </div>
     `;
   }
@@ -712,10 +932,11 @@ export function renderFinance() {
         <h1 class="page-title">Финансы</h1>
         <div class="page-sub">
           Чистый капитал: <b class="${netWorth < 0 ? "text-red" : ""}">${fmtMoney(netWorth, base)}</b>
-          <span class="text-muted"> (Активы: ${fmtMoney(assets, base)}${debts > 0 ? ` • Долги: −${fmtMoney(debts, base)}` : ""})</span>
+          <span class="text-muted"> (Активы: ${fmtMoney(assets, base)}${receivables > 0 ? ` • Мне должны: +${fmtMoney(receivables, base)}` : ""}${debts > 0 ? ` • Долги: −${fmtMoney(debts, base)}` : ""})</span>
         </div>
       </div>
       <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+        <span class="rates-fresh-badge">${ratesBadge}</span>
         <select style="width:auto;" onchange="changeBaseCurrency(this.value)">
           ${Object.keys(CURRENCIES).map(c => `<option value="${c}" ${c === base ? "selected" : ""}>База: ${c} (${CURRENCIES[c].symbol})</option>`).join("")}
         </select>
@@ -728,6 +949,7 @@ export function renderFinance() {
       <button class="tab-btn ${financeTab === "overview" ? "active" : ""}" onclick="setFinanceTab('overview')">Счета и операции</button>
       <button class="tab-btn ${financeTab === "history" ? "active" : ""}" onclick="setFinanceTab('history')">Полная история (${state.transactions.length})</button>
       <button class="tab-btn ${financeTab === "analytics" ? "active" : ""}" onclick="setFinanceTab('analytics')">Аналитика</button>
+      <button class="tab-btn ${financeTab === "calendar" ? "active" : ""}" onclick="setFinanceTab('calendar')">📅 Календарь</button>
       <button class="tab-btn ${financeTab === "goals" ? "active" : ""}" onclick="setFinanceTab('goals')">Цели (${state.goals.length})</button>
       <button class="tab-btn ${financeTab === "recurring" ? "active" : ""}" onclick="setFinanceTab('recurring')">Регулярные (${state.recurring.length})</button>
       <button class="tab-btn ${financeTab === "debts" ? "active" : ""}" onclick="setFinanceTab('debts')">Долги (${(state.debts || []).length})</button>

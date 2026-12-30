@@ -1,9 +1,30 @@
 // =========================================================================
 // СЕЛЕКТОРЫ И ПРОИЗВОДНЫЕ РАСЧЁТЫ
 // =========================================================================
-import { CURRENCIES, DEFAULT_CATEGORIES } from "./constants.js";
-import { todayISO, offsetISO, diffDaysISO, dateToLocalISO, roundMoney } from "./utils.js";
+import { CURRENCIES, DEFAULT_CATEGORIES, DEFAULT_INCOME_CATEGORIES } from "./constants.js";
+import { todayISO, offsetISO, diffDaysISO, isoToUtcDay, prevMonthISO, dateToLocalISO, roundMoney } from "./utils.js";
 import { store } from "./state.js";
+
+function addDaysUtcISO(iso, delta) {
+  const [y, m, d] = (iso || todayISO()).split("-").map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d + delta));
+  return `${dt.getUTCFullYear()}-${String(dt.getUTCMonth() + 1).padStart(2, "0")}-${String(dt.getUTCDate()).padStart(2, "0")}`;
+}
+
+function clampDayISO(year, month1, day) {
+  const maxD = new Date(Date.UTC(year, month1, 0)).getUTCDate();
+  return `${year}-${String(month1).padStart(2, "0")}-${String(Math.min(maxD, Math.max(1, day))).padStart(2, "0")}`;
+}
+
+function getMondayUtcISO(iso) {
+  const [y, m, d] = (iso || todayISO()).split("-").map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  const diffToMon = (dt.getUTCDay() + 6) % 7;
+  dt.setUTCDate(dt.getUTCDate() - diffToMon);
+  return `${dt.getUTCFullYear()}-${String(dt.getUTCMonth() + 1).padStart(2, "0")}-${String(dt.getUTCDate()).padStart(2, "0")}`;
+}
+
+const DOW_NAMES_RU = ["вс", "пн", "вт", "ср", "чт", "пт", "сб"];
 
 export function convertAmount(amount, fromCur, toCur) {
   const rates = store.state.settings.ratesToRUB;
@@ -30,22 +51,146 @@ export function daysUntilDayOfMonth(dayOfMonth) {
   return Math.round((targetUtc - todayUtc) / 86400000);
 }
 
-export function isRecurringPaidThisMonth(r) {
-  const curMonth = todayISO().slice(0, 7);
-  if (r.lastPaidMonth === curMonth) return true;
-  return store.state.transactions.some(tx =>
-    tx.date.startsWith(curMonth) &&
+// --- Two-way Debts (S2.3) ---
+export function getDebtDirection(d) {
+  return d && d.direction === "owed" ? "owed" : "owe";
+}
+
+export function isDebtPaidThisMonth(d, refIso = todayISO()) {
+  const curMonth = refIso.slice(0, 7);
+  const isOwed = getDebtDirection(d) === "owed";
+  const expectedType = isOwed ? "income" : "expense";
+  const expectedCat = isOwed ? "Возврат долга" : "Погашение долга";
+  return (store.state.transactions || []).some(tx =>
+    (tx.date || "").startsWith(curMonth) &&
+    tx.type === expectedType &&
+    (tx.debtId === d.id || (!tx.debtId && tx.category === expectedCat && (tx.note || "").toLowerCase() === (d.creditor || "").toLowerCase()))
+  );
+}
+
+// --- Flexible Recurring Payments (S2.5) ---
+export function getRecurringFrequency(r) {
+  const f = r?.frequency;
+  return (f === "weekly" || f === "biweekly" || f === "yearly") ? f : "monthly";
+}
+
+export function getRecurringPeriodKey(r, refIso = todayISO()) {
+  const freq = getRecurringFrequency(r);
+  if (freq === "yearly") return refIso.slice(0, 4);
+  if (freq === "weekly") return getMondayUtcISO(refIso);
+  if (freq === "biweekly") {
+    const anchor = /^\d{4}-\d{2}-\d{2}$/.test(r?.startDate || "") ? r.startDate : refIso;
+    const diff = isoToUtcDay(refIso) - isoToUtcDay(anchor);
+    const bucketIdx = Math.floor(diff / 14);
+    return addDaysUtcISO(anchor, bucketIdx * 14);
+  }
+  return refIso.slice(0, 7);
+}
+
+export function getRecurringCurrentDueDate(r, refIso = todayISO()) {
+  const freq = getRecurringFrequency(r);
+  if (freq === "weekly") {
+    const mon = getMondayUtcISO(refIso);
+    const dow = r?.dayOfWeek !== undefined && r?.dayOfWeek !== null && r?.dayOfWeek !== "" ? Number(r.dayOfWeek) : 1;
+    const offset = ((Math.max(0, Math.min(6, dow)) + 6) % 7);
+    return addDaysUtcISO(mon, offset);
+  }
+  if (freq === "biweekly") {
+    return getRecurringPeriodKey(r, refIso);
+  }
+  if (freq === "yearly") {
+    const yr = Number(refIso.slice(0, 4));
+    const md = /^\d{2}-\d{2}$/.test(r?.yearlyDate || "") ? r.yearlyDate : "01-01";
+    const [mo, dy] = md.split("-").map(Number);
+    return clampDayISO(yr, Math.min(12, Math.max(1, mo || 1)), dy || 1);
+  }
+  const [yr, mo] = refIso.slice(0, 7).split("-").map(Number);
+  return clampDayISO(yr, mo, Number(r?.dayOfMonth) || 1);
+}
+
+function advanceRecurringDate(r, dueIso) {
+  const freq = getRecurringFrequency(r);
+  if (freq === "weekly") return addDaysUtcISO(dueIso, 7);
+  if (freq === "biweekly") return addDaysUtcISO(dueIso, 14);
+  if (freq === "yearly") {
+    const nextYr = Number(dueIso.slice(0, 4)) + 1;
+    const md = /^\d{2}-\d{2}$/.test(r?.yearlyDate || "") ? r.yearlyDate : "01-01";
+    const [mo, dy] = md.split("-").map(Number);
+    return clampDayISO(nextYr, Math.min(12, Math.max(1, mo || 1)), dy || 1);
+  }
+  let yr = Number(dueIso.slice(0, 4));
+  let mo = Number(dueIso.slice(5, 7)) + 1;
+  if (mo > 12) { mo = 1; yr += 1; }
+  return clampDayISO(yr, mo, Number(r?.dayOfMonth) || 1);
+}
+
+export function isRecurringPaidInCurrentPeriod(r, refIso = todayISO()) {
+  const key = getRecurringPeriodKey(r, refIso);
+  const freq = getRecurringFrequency(r);
+  if (r.lastPaidPeriod && r.lastPaidPeriod === key) return true;
+  if (freq === "monthly" && r.lastPaidMonth === key) return true;
+  return (store.state.transactions || []).some(tx =>
+    tx.date &&
+    getRecurringPeriodKey(r, tx.date) === key &&
     (tx.recurringId === r.id || (!tx.recurringId && tx.type === r.type && (tx.note || "").toLowerCase() === (r.name || "").toLowerCase()))
   );
 }
 
-export function isDebtPaidThisMonth(d) {
-  const curMonth = todayISO().slice(0, 7);
-  return store.state.transactions.some(tx =>
-    tx.date.startsWith(curMonth) &&
-    tx.type === "expense" &&
-    (tx.debtId === d.id || (!tx.debtId && tx.category === "Погашение долга" && (tx.note || "").toLowerCase() === (d.creditor || "").toLowerCase()))
-  );
+export function isRecurringPaidThisMonth(r) {
+  return isRecurringPaidInCurrentPeriod(r, todayISO());
+}
+
+export function isRecurringDueNow(r, refIso = todayISO()) {
+  return !isRecurringPaidInCurrentPeriod(r, refIso) && getRecurringCurrentDueDate(r, refIso) <= refIso;
+}
+
+export function getRecurringNextDate(r, refIso = todayISO()) {
+  const curDue = getRecurringCurrentDueDate(r, refIso);
+  if (!isRecurringPaidInCurrentPeriod(r, refIso)) return curDue;
+  return advanceRecurringDate(r, curDue);
+}
+
+export function getRecurringOccurrencesInRange(r, startIso, endIso) {
+  if (!startIso || !endIso || endIso < startIso) return [];
+  const startKey = getRecurringPeriodKey(r, startIso);
+  const skipStartPeriod = isRecurringPaidInCurrentPeriod(r, startIso);
+  const results = [];
+  let cursor = getRecurringCurrentDueDate(r, startIso);
+  for (let i = 0; i < 400 && cursor <= endIso; i++) {
+    const k = getRecurringPeriodKey(r, cursor);
+    if (cursor >= startIso && !(skipStartPeriod && k === startKey)) {
+      results.push(cursor);
+    }
+    const next = advanceRecurringDate(r, cursor);
+    if (next <= cursor) break;
+    cursor = next;
+  }
+  return [...new Set(results)].sort();
+}
+
+export function getRecurringMonthlyFactor(r) {
+  const freq = getRecurringFrequency(r);
+  if (freq === "weekly") return 52 / 12;
+  if (freq === "biweekly") return 26 / 12;
+  if (freq === "yearly") return 1 / 12;
+  return 1;
+}
+
+export function getRecurringScheduleLabel(r) {
+  const freq = getRecurringFrequency(r);
+  if (freq === "weekly") {
+    const dow = Math.max(0, Math.min(6, Number(r?.dayOfWeek ?? 1)));
+    return `Еженедельно (${DOW_NAMES_RU[dow]})`;
+  }
+  if (freq === "biweekly") {
+    return `Раз в 2 нед.${r?.startDate ? ` (от ${r.startDate})` : ""}`;
+  }
+  if (freq === "yearly") {
+    const md = /^\d{2}-\d{2}$/.test(r?.yearlyDate || "") ? r.yearlyDate : "01-01";
+    const [mm, dd] = md.split("-");
+    return `Раз в год (${dd}.${mm})`;
+  }
+  return `${Number(r?.dayOfMonth) || 1}-го числа`;
 }
 
 export function getActiveAccounts() {
@@ -54,9 +199,10 @@ export function getActiveAccounts() {
 
 export function getUpcomingAlerts() {
   const alerts = [];
+  const t = todayISO();
 
   getActiveAccounts().filter(a => a.type === "deposit" && a.endDate).forEach(a => {
-    const diff = diffDaysISO(a.endDate);
+    const diff = diffDaysISO(a.endDate, t);
     if (diff <= 7) {
       alerts.push({
         kind: "deposit",
@@ -69,15 +215,16 @@ export function getUpcomingAlerts() {
   });
 
   (store.state.recurring || []).forEach(r => {
-    if (!r.dayOfMonth || isRecurringPaidThisMonth(r)) return;
-    const diff = daysUntilDayOfMonth(Number(r.dayOfMonth));
+    if (isRecurringPaidInCurrentPeriod(r, t)) return;
+    const due = getRecurringCurrentDueDate(r, t);
+    const diff = diffDaysISO(due, t);
     if (diff <= 1) {
       alerts.push({
         kind: "recurring",
         id: r.id,
-        urgent: diff === 0,
+        urgent: diff <= 0,
         title: `🔁 Обязательный платёж «${r.name}»`,
-        text: diff === 0 ? "сегодня день списания!" : "завтра день списания",
+        text: diff < 0 ? `просрочен (${due})` : diff === 0 ? "сегодня день списания!" : "завтра день списания",
         amount: `${r.type === "income" ? "+" : "−"}${fmtMoney(r.amount, r.currency)}`
       });
     }
@@ -86,27 +233,28 @@ export function getUpcomingAlerts() {
   (store.state.debts || []).forEach(d => {
     const rem = Math.max(0, (Number(d.totalAmount) || 0) - (Number(d.paidAmount) || 0));
     if (rem <= 0) return;
+    const isOwed = getDebtDirection(d) === "owed";
     if (d.type === "installment" && d.paymentDay) {
-      if (isDebtPaidThisMonth(d)) return;
+      if (isDebtPaidThisMonth(d, t)) return;
       const diff = daysUntilDayOfMonth(Number(d.paymentDay));
       if (diff <= 1) {
         alerts.push({
           kind: "debt",
           id: d.id,
           urgent: diff === 0,
-          title: `🧾 Платёж по долгу «${d.creditor}»`,
+          title: isOwed ? `🤝 Возврат долга от «${d.creditor}»` : `🧾 Платёж по долгу «${d.creditor}»`,
           text: diff === 0 ? "сегодня день платежа!" : "завтра день платежа",
           amount: fmtMoney(d.monthlyPayment || rem, d.currency)
         });
       }
     } else if (d.dueDate) {
-      const diff = diffDaysISO(d.dueDate);
+      const diff = diffDaysISO(d.dueDate, t);
       if (diff <= 1) {
         alerts.push({
           kind: "debt",
           id: d.id,
           urgent: diff <= 0,
-          title: `🧾 Возврат долга «${d.creditor}»`,
+          title: isOwed ? `🤝 Возврат долга от «${d.creditor}»` : `🧾 Возврат долга «${d.creditor}»`,
           text: diff < 0 ? `просрочен (срок был ${d.dueDate})` : diff === 0 ? "срок возврата сегодня!" : "срок возврата завтра",
           amount: fmtMoney(rem, d.currency)
         });
@@ -197,8 +345,22 @@ export function getHabit30dRate(habit) {
 export function getTotalsInBase() {
   const base = store.state.settings.baseCurrency;
   const assets = getActiveAccounts().reduce((s, a) => s + convertAmount(a.balance, a.currency, base), 0);
-  const debts = (store.state.debts || []).reduce((s, d) => s + convertAmount(Math.max(0, (Number(d.totalAmount) || 0) - (Number(d.paidAmount) || 0)), d.currency, base), 0);
-  return { base, assets, debts, netWorth: assets - debts };
+  let debts = 0;
+  let receivables = 0;
+  (store.state.debts || []).forEach(d => {
+    const rem = Math.max(0, (Number(d.totalAmount) || 0) - (Number(d.paidAmount) || 0));
+    if (rem <= 0) return;
+    const remBase = convertAmount(rem, d.currency, base);
+    if (getDebtDirection(d) === "owed") receivables += remBase;
+    else debts += remBase;
+  });
+  return {
+    base,
+    assets: roundMoney(assets),
+    debts: roundMoney(debts),
+    receivables: roundMoney(receivables),
+    netWorth: roundMoney(assets + receivables - debts)
+  };
 }
 
 export function getDefaultAccountId() {
@@ -244,15 +406,12 @@ export function getTodayAndMonthSpend(today = todayISO()) {
   return { base, todayExp: roundMoney(todayExp), monthExp: roundMoney(monthExp) };
 }
 
-export function getFreeMoneyStats() {
+export function getFreeMoneyStats(today = todayISO()) {
   const base = store.state.settings.baseCurrency;
-  const now = new Date();
-  const y = now.getFullYear(), m = now.getMonth();
-  const todayDay = now.getDate();
-  const daysInMonth = new Date(y, m + 1, 0).getDate();
+  const [y, m1, todayDay] = today.split("-").map(Number);
+  const daysInMonth = new Date(Date.UTC(y, m1, 0)).getUTCDate();
   const daysLeft = Math.max(1, daysInMonth - todayDay + 1);
-  const curMonth = todayISO().slice(0, 7);
-  const monthEndISO = `${curMonth}-${String(daysInMonth).padStart(2, "0")}`;
+  const monthEndISO = `${today.slice(0, 7)}-${String(daysInMonth).padStart(2, "0")}`;
 
   const liquidAssets = getActiveAccounts()
     .filter(a => a.type !== "deposit")
@@ -261,14 +420,26 @@ export function getFreeMoneyStats() {
   let remainingMandatory = 0;
 
   (store.state.recurring || []).forEach(r => {
-    if (r.type !== "expense" || isRecurringPaidThisMonth(r)) return;
-    remainingMandatory += convertAmount(r.amount, r.currency, base);
+    if (r.type !== "expense") return;
+    const freq = getRecurringFrequency(r);
+    const amtBase = convertAmount(r.amount, r.currency, base);
+    if (freq === "monthly") {
+      if (!isRecurringPaidInCurrentPeriod(r, today)) remainingMandatory += amtBase;
+    } else {
+      const occ = getRecurringOccurrencesInRange(r, today, monthEndISO);
+      let count = occ.length;
+      if (!isRecurringPaidInCurrentPeriod(r, today) && getRecurringCurrentDueDate(r, today) < today) {
+        count += 1;
+      }
+      remainingMandatory += count * amtBase;
+    }
   });
 
   (store.state.debts || []).forEach(d => {
+    if (getDebtDirection(d) !== "owe") return;
     const rem = Math.max(0, (Number(d.totalAmount) || 0) - (Number(d.paidAmount) || 0));
     if (rem <= 0) return;
-    if (isDebtPaidThisMonth(d)) return;
+    if (isDebtPaidThisMonth(d, today)) return;
     if (d.type === "installment" && d.paymentDay) {
       remainingMandatory += convertAmount(Math.min(rem, Number(d.monthlyPayment) || rem), d.currency, base);
     } else if (d.type === "lump" && d.dueDate && d.dueDate <= monthEndISO) {
@@ -281,16 +452,238 @@ export function getFreeMoneyStats() {
   return { base, liquidAssets, remainingMandatory, daysLeft, freeTotal, freePerDay };
 }
 
-export function getFrequentCategories() {
+// --- 30-day Cashflow Forecast (S2.4) ---
+export function getCashflowForecast(days = 30, startIso = todayISO()) {
+  const base = store.state.settings.baseCurrency;
+  const endIso = addDaysUtcISO(startIso, Math.max(1, days));
+  const startLiquid = roundMoney(
+    getActiveAccounts()
+      .filter(a => a.type !== "deposit")
+      .reduce((s, a) => s + convertAmount(a.balance, a.currency, base), 0)
+  );
+  const events = [];
+
+  (store.state.recurring || []).forEach(r => {
+    const amtBase = roundMoney(convertAmount(r.amount, r.currency, base));
+    const delta = r.type === "income" ? amtBase : -amtBase;
+    const curDue = getRecurringCurrentDueDate(r, startIso);
+    const curPaid = isRecurringPaidInCurrentPeriod(r, startIso);
+    const overdueKey = !curPaid && curDue < startIso ? getRecurringPeriodKey(r, curDue) : null;
+    if (overdueKey) {
+      events.push({
+        kind: "recurring",
+        id: r.id,
+        date: startIso,
+        originalDate: curDue,
+        overdue: true,
+        title: r.name,
+        delta,
+        amount: r.amount,
+        currency: r.currency,
+        category: r.category,
+        actionable: true
+      });
+    }
+    getRecurringOccurrencesInRange(r, startIso, endIso).forEach(dt => {
+      if (overdueKey && getRecurringPeriodKey(r, dt) === overdueKey) return;
+      events.push({
+        kind: "recurring",
+        id: r.id,
+        date: dt,
+        overdue: false,
+        title: r.name,
+        delta,
+        amount: r.amount,
+        currency: r.currency,
+        category: r.category,
+        actionable: true
+      });
+    });
+  });
+
+  (store.state.debts || []).forEach(d => {
+    const rem = Math.max(0, roundMoney((Number(d.totalAmount) || 0) - (Number(d.paidAmount) || 0)));
+    if (rem <= 0) return;
+    const isOwed = getDebtDirection(d) === "owed";
+    if (d.type === "installment" && d.paymentDay) {
+      const payAmt = Math.min(rem, Number(d.monthlyPayment) || rem);
+      const payBase = roundMoney(convertAmount(payAmt, d.currency, base));
+      const [sy, sm] = startIso.split("-").map(Number);
+      for (let i = 0; i <= 2; i++) {
+        const yr = sy + Math.floor((sm - 1 + i) / 12);
+        const mo = ((sm - 1 + i) % 12) + 1;
+        const due = clampDayISO(yr, mo, Number(d.paymentDay));
+        if (i === 0 && isDebtPaidThisMonth(d, startIso)) continue;
+        if (due < startIso && i === 0) {
+          events.push({
+            kind: "debt",
+            direction: isOwed ? "owed" : "owe",
+            id: d.id,
+            date: startIso,
+            originalDate: due,
+            overdue: true,
+            title: isOwed ? `Возврат от: ${d.creditor}` : `Долг: ${d.creditor}`,
+            delta: isOwed ? payBase : -payBase,
+            amount: payAmt,
+            currency: d.currency,
+            actionable: true
+          });
+        } else if (due >= startIso && due <= endIso) {
+          events.push({
+            kind: "debt",
+            direction: isOwed ? "owed" : "owe",
+            id: d.id,
+            date: due,
+            overdue: false,
+            title: isOwed ? `Возврат от: ${d.creditor}` : `Долг: ${d.creditor}`,
+            delta: isOwed ? payBase : -payBase,
+            amount: payAmt,
+            currency: d.currency,
+            actionable: true
+          });
+        }
+      }
+    } else if (d.dueDate && d.dueDate <= endIso) {
+      const remBase = roundMoney(convertAmount(rem, d.currency, base));
+      const overdue = d.dueDate < startIso;
+      events.push({
+        kind: "debt",
+        direction: isOwed ? "owed" : "owe",
+        id: d.id,
+        date: overdue ? startIso : d.dueDate,
+        originalDate: d.dueDate,
+        overdue,
+        title: isOwed ? `Возврат от: ${d.creditor}` : `Долг: ${d.creditor}`,
+        delta: isOwed ? remBase : -remBase,
+        amount: rem,
+        currency: d.currency,
+        actionable: true
+      });
+    }
+  });
+
+  getActiveAccounts().filter(a => a.type === "deposit" && a.endDate).forEach(a => {
+    if (a.endDate >= startIso && a.endDate <= endIso) {
+      events.push({
+        kind: "deposit",
+        id: a.id,
+        date: a.endDate,
+        overdue: false,
+        title: `Окончание вклада «${a.name}»`,
+        delta: 0,
+        maturityAmount: roundMoney(convertAmount(a.balance, a.currency, base)),
+        amount: a.balance,
+        currency: a.currency,
+        actionable: false
+      });
+    }
+  });
+
+  // Sort chronologically; on same date show inflows before outflows
+  events.sort((a, b) => a.date.localeCompare(b.date) || (b.delta - a.delta));
+
+  let running = startLiquid;
+  let minBalance = startLiquid;
+  let minBalanceDate = startIso;
+  let totalIn = 0;
+  let totalOut = 0;
+  events.forEach(ev => {
+    running = roundMoney(running + ev.delta);
+    ev.balanceAfter = running;
+    if (ev.delta > 0) totalIn += ev.delta;
+    else if (ev.delta < 0) totalOut += Math.abs(ev.delta);
+    if (running < minBalance) {
+      minBalance = running;
+      minBalanceDate = ev.date;
+    }
+  });
+
+  return {
+    base,
+    startLiquid,
+    endBalance: running,
+    minBalance,
+    minBalanceDate,
+    totalIn: roundMoney(totalIn),
+    totalOut: roundMoney(totalOut),
+    hasGap: minBalance < 0,
+    events
+  };
+}
+
+// --- Net Worth History (S2.6) ---
+export function getNetWorthHistory(monthsCount = 6, refIso = todayISO()) {
+  const count = Math.max(2, Math.min(24, Number(monthsCount) || 6));
+  const curMonth = refIso.slice(0, 7);
+  const cur = getTotalsInBase();
+  const base = cur.base;
+  const monthTxNet = {};
+  (store.state.transactions || []).forEach(tx => {
+    if (tx.type !== "income" && tx.type !== "expense") return;
+    const mk = (tx.date || "").slice(0, 7);
+    if (!/^\d{4}-\d{2}$/.test(mk)) return;
+    const amt = convertAmount(tx.amount, tx.currency, base);
+    monthTxNet[mk] = (monthTxNet[mk] || 0) + (tx.type === "income" ? amt : -amt);
+  });
+
+  const snapMap = new Map();
+  (store.state.netWorthSnapshots || []).forEach(sn => {
+    if (sn && /^\d{4}-\d{2}$/.test(sn.month || "")) snapMap.set(sn.month, sn);
+  });
+
+  const keys = [];
+  let cursor = curMonth;
+  for (let i = 0; i < count; i++) {
+    keys.push(cursor);
+    cursor = prevMonthISO(cursor);
+  }
+
+  let runningNetWorth = cur.netWorth;
+  let runningAssets = cur.assets;
+  const points = [];
+  for (const mk of keys) {
+    const [yr, mo] = mk.split("-").map(Number);
+    const label = new Date(Date.UTC(yr, mo - 1, 1)).toLocaleDateString("ru-RU", { month: "short", year: "2-digit", timeZone: "UTC" });
+    const sn = mk !== curMonth ? snapMap.get(mk) : null;
+    if (sn) {
+      points.push({
+        key: mk,
+        label,
+        netWorth: roundMoney(sn.netWorth),
+        assets: roundMoney(sn.assets),
+        debts: roundMoney(sn.debts || 0),
+        isSnapshot: true
+      });
+    } else {
+      points.push({
+        key: mk,
+        label,
+        netWorth: roundMoney(runningNetWorth),
+        assets: roundMoney(runningAssets),
+        debts: roundMoney(cur.debts),
+        isSnapshot: false
+      });
+    }
+    const delta = monthTxNet[mk] || 0;
+    runningNetWorth -= delta;
+    runningAssets -= delta;
+  }
+
+  return points.reverse();
+}
+
+export function getFrequentCategories(txType = "expense") {
+  const mode = txType === "income" ? "income" : "expense";
   const counts = {};
   (store.state.transactions || []).forEach(tx => {
-    if (tx.type === "transfer") return;
+    if (tx.type !== mode) return;
     const c = (tx.category || "").trim();
     if (c && c !== "Перевод") counts[c] = (counts[c] || 0) + 1;
   });
   const sorted = Object.entries(counts).sort((a, b) => b[1] - a[1]).map(x => x[0]);
   const combined = [...sorted];
-  DEFAULT_CATEGORIES.forEach(c => {
+  const fallback = mode === "income" ? DEFAULT_INCOME_CATEGORIES : DEFAULT_CATEGORIES;
+  fallback.forEach(c => {
     if (!combined.some(x => x.toLowerCase() === c.toLowerCase())) combined.push(c);
   });
   return combined.slice(0, 9);
@@ -299,6 +692,12 @@ export function getFrequentCategories() {
 export function filterTransactionsList(list) {
   const f = store.historyFilter;
   const q = (f.query || "").trim().toLowerCase();
+  const base = store.state.settings.baseCurrency;
+  const hasMin = f.minAmount !== undefined && f.minAmount !== null && String(f.minAmount).trim() !== "" && !isNaN(Number(f.minAmount));
+  const hasMax = f.maxAmount !== undefined && f.maxAmount !== null && String(f.maxAmount).trim() !== "" && !isNaN(Number(f.maxAmount));
+  const minVal = hasMin ? Number(f.minAmount) : 0;
+  const maxVal = hasMax ? Number(f.maxAmount) : Infinity;
+
   return list.filter(tx => {
     if (f.month === "custom") {
       if (f.dateFrom && tx.date < f.dateFrom) return false;
@@ -309,6 +708,11 @@ export function filterTransactionsList(list) {
     if (f.type !== "all" && tx.type !== f.type) return false;
     if (f.accountId !== "all" && tx.accountId !== f.accountId && !(tx.type === "transfer" && tx.toAccountId === f.accountId)) return false;
     if (f.category !== "all" && (tx.category || "").trim() !== f.category) return false;
+    if (hasMin || hasMax) {
+      const amtBase = convertAmount(tx.amount, tx.currency, base);
+      if (hasMin && amtBase < minVal) return false;
+      if (hasMax && amtBase > maxVal) return false;
+    }
     if (q && !(tx.category || "").toLowerCase().includes(q) && !(tx.note || "").toLowerCase().includes(q)) return false;
     return true;
   });

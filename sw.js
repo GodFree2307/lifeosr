@@ -1,4 +1,4 @@
-const CACHE_NAME = "lifeos-cache-v16";
+const CACHE_NAME = "lifeos-cache-v17";
 const NETWORK_TIMEOUT_MS = 3500;
 const CORE_ASSETS = [
   "./",
@@ -24,7 +24,10 @@ const CORE_ASSETS = [
   "./js/pages/workouts.js",
   "./js/pages/sleep.js",
   "./js/pages/insights.js",
-  "./js/actions/financeActions.js",
+  "./js/actions/financeMetaActions.js",
+  "./js/actions/financeAccountActions.js",
+  "./js/actions/financeTxActions.js",
+  "./js/actions/financePlanActions.js",
   "./js/actions/habitsActions.js",
   "./js/actions/workoutsActions.js",
   "./js/actions/sleepActions.js",

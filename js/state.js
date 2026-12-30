@@ -15,8 +15,10 @@ export function createEmptyState(prevSettings = null) {
       baseCurrency: "RUB",
       defaultAccountId: "",
       ratesUpdatedAt: null,
+      autoRefreshRates: true,
       ratesToRUB: { RUB: 1, KZT: 0.19, USD: 92, EUR: 100 }
     },
+    netWorthSnapshots: [],
     budgets: [],
     quickExpenses: [],
     tasks: [],
@@ -46,8 +48,10 @@ export function createDefaultState() {
       baseCurrency: "RUB",
       defaultAccountId: "acc1",
       ratesUpdatedAt: null,
+      autoRefreshRates: true,
       ratesToRUB: { RUB: 1, KZT: 0.19, USD: 92, EUR: 100 }
     },
+    netWorthSnapshots: [],
     budgets: [],
     quickExpenses: [],
     tasks: [],
@@ -125,6 +129,8 @@ export function normalizeState(s) {
   if (!s.deletedIds || typeof s.deletedIds !== "object") s.deletedIds = {};
   if (!s.settingsUpdatedAt) s.settingsUpdatedAt = fallbackTs;
   if (!s.dailyCheckins || typeof s.dailyCheckins !== "object") s.dailyCheckins = {};
+  if (!Array.isArray(s.netWorthSnapshots)) s.netWorthSnapshots = [];
+  if (s.settings && s.settings.autoRefreshRates === undefined) s.settings.autoRefreshRates = true;
   DATA_COLLECTIONS.forEach(k => {
     if (!Array.isArray(s[k])) s[k] = [];
     s[k].forEach(item => {
@@ -301,12 +307,25 @@ export function mergeStates(localRaw, remoteRaw) {
     (mergedSettings && mergedSettings.ratesToRUB) || {}
   );
 
+  const snapMap = new Map();
+  [...(local.netWorthSnapshots || []), ...(remote.netWorthSnapshots || [])].forEach(sn => {
+    if (!sn || !/^\d{4}-\d{2}$/.test(sn.month || "")) return;
+    const prev = snapMap.get(sn.month);
+    if (!prev || (sn.updatedAt || 0) >= (prev.updatedAt || 0)) {
+      snapMap.set(sn.month, sn);
+    }
+  });
+  const mergedSnapshots = [...snapMap.values()]
+    .sort((a, b) => a.month.localeCompare(b.month))
+    .slice(-24);
+
   return {
     isDemo: false,
     updatedAt: Math.max(local.updatedAt || 0, remote.updatedAt || 0),
     settingsUpdatedAt: Math.max(local.settingsUpdatedAt || 0, remote.settingsUpdatedAt || 0),
     deletedIds,
     settings: mergedSettings,
+    netWorthSnapshots: mergedSnapshots,
     accounts: mergedAccounts,
     transactions: mergedTransactions,
     goals: mergeArrayById(local.goals, remote.goals, deletedIds),
@@ -347,11 +366,23 @@ export const store = {
   selectedExercise: "",
   sleepMonth: todayISO().slice(0, 7),
   analyticsMonth: todayISO().slice(0, 7),
+  netWorthMonths: 6,
   insightsMonth: todayISO().slice(0, 7),
   insightsScope: "all", // all | month
   showArchivedAccounts: false,
   historyLimit: 50,
-  historyFilter: { month: "all", type: "all", accountId: "all", category: "all", dateFrom: "", dateTo: "", query: "" },
+  historyFilter: {
+    month: "all",
+    type: "all",
+    accountId: "all",
+    category: "all",
+    dateFrom: "",
+    dateTo: "",
+    minAmount: "",
+    maxAmount: "",
+    sortBy: "date_desc",
+    query: ""
+  },
   isApplyingRemote: false
 };
 

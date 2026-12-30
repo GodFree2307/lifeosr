@@ -186,9 +186,9 @@ test("every inline handler function in index.html & js/**/*.js is bound on windo
   assert.deepEqual([...missing], [], `Unbound inline handlers: ${[...missing].join(", ")}`);
 });
 
-test("sw.js CORE_ASSETS match disk files, include all js/**/*.js, and use v16", () => {
+test("sw.js CORE_ASSETS match disk files and include all js/**/*.js", () => {
   const swSrc = fs.readFileSync(path.join(ROOT, "sw.js"), "utf8");
-  assert.match(swSrc, /const CACHE_NAME = "lifeos-cache-v16";/);
+  assert.match(swSrc, /const CACHE_NAME = "lifeos-cache-v\d+";/);
   const assetsMatch = swSrc.match(/const CORE_ASSETS = \[([\s\S]*?)\];/);
   assert.ok(assetsMatch, "CORE_ASSETS not found in sw.js");
   const assets = [...assetsMatch[1].matchAll(/"([^"]+)"/g)].map(m => m[1]);

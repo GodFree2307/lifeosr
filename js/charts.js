@@ -1,11 +1,11 @@
 // =========================================================================
 // ГРАФИКИ (ЧИСТЫЕ SVG-КОМПОНЕНТЫ)
 // =========================================================================
-import { esc } from "./utils.js";
+import { esc, fmtCompactAxis } from "./utils.js";
 
-export function renderLineChart(points, color, unit, targetValue = null, isInteger = false) {
+export function renderLineChart(points, color, unit, targetValue = null, isInteger = false, allowNegative = false) {
   if (!points.length) return "";
-  const W = 520, H = 190, padL = 44, padR = 16, padT = 18, padB = 28;
+  const W = 520, H = 190, padL = 52, padR = 16, padT = 18, padB = 28;
   const cw = W - padL - padR, ch = H - padT - padB;
   const vals = points.map(p => p.value);
   if (targetValue !== null && !isNaN(targetValue)) vals.push(targetValue);
@@ -14,24 +14,34 @@ export function renderLineChart(points, color, unit, targetValue = null, isInteg
   let lo, hi;
   if (isInteger) {
     const pad = Math.max(1, span * 0.15);
-    lo = Math.max(0, Math.floor(minV - pad));
+    lo = allowNegative ? Math.floor(minV - pad) : Math.max(0, Math.floor(minV - pad));
     hi = Math.ceil(maxV + pad);
     if (hi <= lo) hi = lo + 2;
   } else {
-    lo = Math.max(0, minV - span * 0.15);
+    lo = allowNegative ? minV - span * 0.15 : Math.max(0, minV - span * 0.15);
     hi = maxV + span * 0.15;
   }
-  const fmtTick = (v) => isInteger ? String(Math.round(v)) : v.toFixed(1);
+  const useCompact = Math.max(Math.abs(lo), Math.abs(hi)) >= 10000;
+  const fmtSignedCompact = (v) => (v < 0 ? "−" : "") + fmtCompactAxis(Math.abs(v));
+  const fmtTick = (v) => useCompact ? fmtSignedCompact(v) : (isInteger ? String(Math.round(v)) : v.toFixed(1));
   const midVal = (lo + hi) / 2;
-  const midLabel = isInteger
-    ? (Math.round(midVal) !== lo && Math.round(midVal) !== hi ? String(Math.round(midVal)) : "")
-    : midVal.toFixed(1);
+  const midLabel = useCompact
+    ? fmtSignedCompact(midVal)
+    : isInteger
+      ? (Math.round(midVal) !== lo && Math.round(midVal) !== hi ? String(Math.round(midVal)) : "")
+      : midVal.toFixed(1);
 
   const coords = points.map((p, i) => {
     const x = points.length === 1 ? padL + cw / 2 : padL + (i / (points.length - 1)) * cw;
     const y = padT + ch - ((p.value - lo) / (hi - lo)) * ch;
     return { ...p, x, y };
   });
+
+  let zeroLine = "";
+  if (allowNegative && lo < 0 && hi > 0) {
+    const zy = padT + ch - ((0 - lo) / (hi - lo)) * ch;
+    zeroLine = `<line x1="${padL}" y1="${zy}" x2="${W - padR}" y2="${zy}" stroke="var(--text-muted)" stroke-width="1" stroke-dasharray="4,3" opacity="0.6" />`;
+  }
 
   let targetLine = "";
   if (targetValue !== null && !isNaN(targetValue)) {
@@ -59,6 +69,7 @@ export function renderLineChart(points, color, unit, targetValue = null, isInteg
         ${midLabel ? `<text x="${padL - 6}" y="${padT + ch / 2 + 4}" text-anchor="end" fill="var(--text-muted)" font-size="10">${midLabel}</text>` : ""}
         <line x1="${padL}" y1="${padT + ch}" x2="${W - padR}" y2="${padT + ch}" stroke="var(--border)" />
         <text x="${padL - 6}" y="${padT + ch + 4}" text-anchor="end" fill="var(--text-muted)" font-size="10">${fmtTick(lo)}</text>
+        ${zeroLine}
         ${targetLine}
         ${coords.length > 1 ? `<polyline fill="none" stroke="${color}" stroke-width="2.5" points="${poly}" />` : ""}
         ${coords.map((c, i) => `
